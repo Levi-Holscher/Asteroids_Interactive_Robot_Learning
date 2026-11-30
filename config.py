@@ -122,16 +122,45 @@ ASTEROID_COLLISIONS = True   # asteroids bounce off each other
 ASTEROID_RESTITUTION = 1.0   # 1.0 = perfectly elastic bounce, 0.5 = loses energy
 
 # ----------------------------------------------------------------------------
+# Held-out seeds (never used for human or bot demos; see game/seeds.py)
+# ----------------------------------------------------------------------------
+# Every seed >= RESERVED_SEED_START is off limits for recording, so no pilot is ever
+# evaluated on a field it learned from. Demos use seeds 0 .. RESERVED_SEED_START - 1.
+RESERVED_SEED_START = 900_000
+# Tuning (choosing k, training length, network size, ...) uses VALIDATION_SEEDS only.
+VALIDATION_SEEDS = list(range(950_000, 950_100))
+# The final comparison for the paper uses TEST_SEEDS, once, at the end.
+# 100 seeds -> about +/- 10 percentage points on a success rate (95% confidence).
+TEST_SEEDS = list(range(900_000, 900_100))
+
+# ----------------------------------------------------------------------------
+# Observation (what the learning pilot sees; see game/observation.py)
+# ----------------------------------------------------------------------------
+# These are NOT game settings and are not saved with recorded runs, so old demos can be
+# re-processed with different values.
+OBS_MAX_ASTEROIDS = 20       # K: asteroid slots, nearest first; extra asteroids are dropped.
+                             # 20 covers ~0.85 wu around the ship on medium (~9 rocks/wu^2)
+OBS_HORIZON = 2.5            # seconds of look-ahead for time of closest approach / miss distance
+
+# ----------------------------------------------------------------------------
 # Display
 # ----------------------------------------------------------------------------
 PIXELS_PER_UNIT = 210        # window size = (FIELD + 2*margin) * this (lower it if the window is too tall)
 HUD_WIDTH = 260              # px panel on the right
 SHOW_ASTEROID_IDS = False
 SHOW_VELOCITY_VECTOR = True
+MARK_CLICK_PAD_PX = 6        # mark.py: a click this many pixels outside an asteroid still hits it
 
 # ----------------------------------------------------------------------------
 # Recording
 # ----------------------------------------------------------------------------
 import os as _os
-DB_PATH = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "data", "demos.sqlite")
+DATA_DIR = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "data")
+# Each player records into their own file, data/demos_<player>.sqlite (see game/recorder.py),
+# so teammates never edit the same file. DB_PATH is the old shared file (early test runs).
+DB_PATH = _os.path.join(DATA_DIR, "demos.sqlite")
 RECORD_BY_DEFAULT = True
+# Recorded asteroid positions/velocities are rounded to this many decimals and compressed.
+# 3 -> at most 0.0005 wu error (0.1 pixel, 1/60 of the ship radius); ~0.20 MB per 10 s run,
+# ~10x smaller than full precision. 2 would put errors at ~1 pixel; don't go below 3.
+RECORD_DECIMALS = 3
