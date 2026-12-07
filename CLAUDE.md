@@ -60,7 +60,11 @@ Pilot
   on validation seeds, varies 56-82% by training seed, so train 3+ seeds per condition.
   Memory of the last action made it worse (copycat: 12-14%). Wall-time inputs didn't help:
   humans are within 1 s of a wall on 0.1% of ticks vs the pilot's 0.9%, so the demos hold no
-  recovery examples. Learning curve: 15/30/60/118 runs -> 15/40/53/68% success)
+  recovery examples. Learning curve: 15/30/60/118 runs -> 15/40/53/68% success.
+  Recovery demos + wall-time inputs together DO help (Dec 7, Levi's 48 winning --random-start
+  runs in demos_levi.sqlite, 3 training seeds x first 50 validation seeds each):
+  standard inputs 68% without / 69% with recovery; wall inputs 68% without / 79% with,
+  wall losses 45 -> 28 of 150. Neither alone helped. Confirm on more seeds before the paper)
 - P5: evaluation script on the held-out seeds, 95% CIs — P1, D2 (done Dec 7: `evaluate.py`,
   baselines `--baseline autopilot|random`; autopilot = 100% success, 2.1 hits on easy;
   `viz_runs.py` records/renders pilot runs)
