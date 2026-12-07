@@ -1,0 +1,121 @@
+"""Tests for the demo loader, mirroring, the behavior cloning pilot and pruning."""
+
+import numpy as np
+
+import config
+from evaluate import AutopilotBaseline, prune, run_episode, summarize
+from game.demos import ACTION_INDEX, load_demos, mirror_demos, split_by_run, with_mirrored
+from game.observation import build_observation, flat_size
+from game.pilot import BCPilot
+from game.recorder import Recorder
+from game.sim import ACTIONS, GAME_VERSION, AsteroidGame
+
+
+def record_autopilot_runs(path, seeds=(1, 2, 3)):
+    rec = Recorder(str(path))
+    bot = AutopilotBaseline()
+    for seed in seeds:
+        game = AsteroidGame(seed=seed, difficulty="easy")
+        rec.start_episode(game, "bot", GAME_VERSION)
+        while not game.done:
+            a = bot.act_game(game)
+            rec.log_step(game.get_state(), a)
+            game.step(a)
+        rec.log_step(game.get_state(), None)
+        rec.end_episode(game)
+    rec.close()
+
+
+def test_loader_shapes_and_actions(tmp_path):
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db)
+    d = load_demos([str(db)], difficulty="easy")
+    assert d.X.shape[1] == flat_size()
+    assert len(d.y) == len(d.X) == len(d.runs) == len(d.prev) == len(d.ticks)
+    assert set(d.y.tolist()) <= set(range(len(ACTIONS)))
+    assert (d.prev[d.ticks == 0] == -1).all()           # no previous action at a run's start
+    assert len(d.run_info) == 3
+    train, val = split_by_run(d, val_fraction=0.34)
+    assert set(train.runs.tolist()).isdisjoint(val.runs.tolist())   # split by whole runs
+
+
+def test_mirror_twice_is_identity(tmp_path):
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db, seeds=(4,))
+    d = load_demos([str(db)])
+    mm = mirror_demos(mirror_demos(d))
+    assert np.allclose(mm.X, d.X) and (mm.y == d.y).all()
+    m = mirror_demos(d)
+    left = ACTION_INDEX[(1, 0)]
+    right = ACTION_INDEX[(-1, 0)]
+    assert ((d.y == left) == (m.y == right)).all()      # left turns become right turns
+    assert len(with_mirrored(d).y) == 2 * len(d.y)
+
+
+def test_pilot_trains_and_acts(tmp_path):
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db)
+    d = load_demos([str(db)])
+    pilot = BCPilot(max_iter=3).fit(d)
+    game = AsteroidGame(seed=9, difficulty="easy")
+    pilot.reset()
+    a = pilot.act(build_observation(game.get_state(), game.s))
+    assert a in ACTIONS
+    pilot.save(str(tmp_path / "p.pkl"))
+    assert BCPilot.load(str(tmp_path / "p.pkl")).act(build_observation(game.get_state(), game.s)) in ACTIONS
+
+
+def test_prune_keeps_k_slots():
+    game = AsteroidGame(seed=5, difficulty="medium")
+    obs = build_observation(game.get_state(), game.s)
+    assert obs.mask.sum() > 3
+    for rule in ("closest", "soonest", "random"):
+        pruned = prune(obs, rule, 3, np.random.default_rng(0))
+        assert pruned.mask.sum() == 3
+        assert (pruned.mask <= obs.mask).all()          # only hides, never adds
+    assert (prune(obs, "closest", 3).mask[:3] == 1).all()   # slots are nearest-first
+    assert prune(obs, "all").mask.sum() == obs.mask.sum()
+
+
+def test_evaluate_runs_on_validation_seeds():
+    results = [run_episode(AutopilotBaseline(), s, "easy") for s in config.VALIDATION_SEEDS[:3]]
+    s = summarize(results)
+    assert s["n"] == 3 and 0 <= s["success"][0] <= 1
+
+
+def test_random_start_near_wall_and_tagged(tmp_path):
+    from game.start_states import RANDOM_START_NOTE, apply_random_start
+    W = None
+    for seed in range(20):
+        g = AsteroidGame(seed=seed, difficulty="easy")
+        label = apply_random_start(g)
+        W, r = g.s["FIELD_WIDTH"], g.s["SHIP_RADIUS"]
+        gaps = {"left wall": g.ship.x - r, "right wall": W - g.ship.x - r, "bottom wall": g.ship.y - r}
+        assert gaps[label] <= config.RANDOM_START_WALL_GAP[1] + 1e-9   # starts near that wall
+        assert g.invulnerable()
+        # same seed -> same start
+        g2 = AsteroidGame(seed=seed, difficulty="easy")
+        apply_random_start(g2)
+        assert (g.ship.x, g.ship.y, g.ship.heading) == (g2.ship.x, g2.ship.y, g2.ship.heading)
+    # tagged runs can be included / excluded by the loader
+    db = tmp_path / "demos_bot.sqlite"
+    rec = Recorder(str(db))
+    bot = AutopilotBaseline()
+    for seed, rs in ((1, False), (2, True)):
+        game = AsteroidGame(seed=seed, difficulty="easy")
+        if rs:
+            apply_random_start(game)
+        rec.start_episode(game, "bot", GAME_VERSION, notes=RANDOM_START_NOTE if rs else None)
+        for _ in range(40):
+            if game.done:
+                break
+            a = bot.act_game(game)
+            rec.log_step(game.get_state(), a)
+            game.step(a)
+        rec.log_step(game.get_state(), None)
+        rec.end_episode(game, "win")
+    rec.close()
+    assert len(load_demos([str(db)]).run_info) == 2
+    assert len(load_demos([str(db)], random_starts="exclude").run_info) == 1
+    only = load_demos([str(db)], random_starts="only").run_info
+    assert len(only) == 1 and only[0]["random_start"]

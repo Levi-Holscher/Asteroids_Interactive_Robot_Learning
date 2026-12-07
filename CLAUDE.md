@@ -45,15 +45,25 @@ Data & humans
   (done: `mark.py`. Each row also stores `demo_file`, since every demo file numbers its
   episodes from 1, and `marker`. A saved frame stores every live asteroid, relevant 1/0)
 - D6: marking tool v2: auto-jump to frames worth marking, keyboard next/skip — D5
-- D7: collect 100 demo runs + 300 marked frames (everyone) — D1, D5
+- D7: collect 100 demo runs + 300 marked frames (everyone) — D1, D5 (Dec 7: 142 runs
+  (Muktaka 126 easy, Levi 16 medium/hard); 10 marked frames. Record on easy. Recovery demos:
+  `play.py --random-start` starts near a wall; tagged notes='random_start')
 - D8: ~30 frames marked by 2+ people to measure human agreement — D5
 
 Pilot
 - P1: Gym environment wrapper (reset(seed), step(action) → observation, reward, done) — F1
 - P2: bot demo generator → `data/demos_bot.sqlite` — nothing
-- P3: demo loader: all demo files → (observation, action) arrays — F1
-- P4: behavior cloning pilot on masked observations — P2, P3 (later: D7)
-- P5: evaluation script on the held-out seeds, 95% CIs — P1, D2
+- P3: demo loader: all demo files → (observation, action) arrays — F1 (done Dec 7: `game/demos.py`,
+  `load_demos()`, `split_by_run()`, `with_mirrored()` left-right mirroring)
+- P4: behavior cloning pilot on masked observations — P2, P3 (later: D7) (done Dec 7:
+  `game/pilot.py` `BCPilot`, `train_bc.py`. Easy, 118 runs + mirroring: ~70% success, ~2.8 hits
+  on validation seeds, varies 56-82% by training seed, so train 3+ seeds per condition.
+  Memory of the last action made it worse (copycat: 12-14%). Wall-time inputs didn't help:
+  humans are within 1 s of a wall on 0.1% of ticks vs the pilot's 0.9%, so the demos hold no
+  recovery examples. Learning curve: 15/30/60/118 runs -> 15/40/53/68% success)
+- P5: evaluation script on the held-out seeds, 95% CIs — P1, D2 (done Dec 7: `evaluate.py`,
+  baselines `--baseline autopilot|random`; autopilot = 100% success, 2.1 hits on easy;
+  `viz_runs.py` records/renders pilot runs)
 - P6: learning curves vs number of demos / training time — P4, P5
 - P7 (reach): GAIL / AIRL via the `imitation` library — P1, P4
 
@@ -67,7 +77,8 @@ Focus
   medium 10%, hard 12%; nearly all have t* ≥ 1.5 s, median 2.2 s, so they get a slot as
   they approach. Slot order still nearest-first; the team decides whether to change it)
 - F3: rule-based fake marks (e.g. relevant if d_min < threshold) — F2
-- F4: pruning rules (all / closest / soonest-to-hit / random) that set the mask — F1
+- F4: pruning rules (all / closest / soonest-to-hit / random) that set the mask — F1 (done
+  Dec 7: `prune()` in `evaluate.py`, `--prune RULE --k N`)
 - F5: focus model (logistic regression first) — F2, F3 (later: D7)
 - F6: agreement of focus model with held-out human marks — F5, D7
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
@@ -159,7 +170,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (91 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (97 tests at last count). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants
