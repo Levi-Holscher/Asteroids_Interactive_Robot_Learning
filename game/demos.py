@@ -1,0 +1,164 @@
+"""
+Demo loader (P3): turns recorded human runs into training data for the pilot.
+
+Every recorded tick is one example:
+    X[i]  what the pilot would have seen at that moment (flatten(build_observation(...)))
+    y[i]  which of the 6 actions the human pressed then (an index into game.sim.ACTIONS)
+
+    from game.demos import load_demos
+    data = load_demos(difficulty="easy")
+    data.X.shape    # (n_examples, flat_size())
+    data.y.shape    # (n_examples,)
+    data.runs       # which run each example came from (so we can split by run, not by tick)
+
+Why keep `runs`: ticks within one run are almost identical to their neighbours. If we
+split train/validation by individual ticks, the validation set would contain near-copies
+of training ticks and the accuracy would look far better than it really is. Splitting by
+whole runs avoids that.
+"""
+
+import os
+from typing import NamedTuple, Optional, Sequence
+
+import numpy as np
+
+import config
+from game.observation import build_observation, flatten, flat_size, state_from_step
+from game.recorder import find_demo_dbs, load_episode
+from game.sim import ACTIONS
+import sqlite3
+
+# (turn, thrust) -> index in ACTIONS, e.g. (0, True) -> 4 = "straight ahead, thrust on"
+ACTION_INDEX = {(a.turn, int(a.thrust)): i for i, a in enumerate(ACTIONS)}
+ACTION_NAMES = [f"{ {-1: 'right', 0: 'straight', 1: 'left'}[a.turn] }{' + thrust' if a.thrust else ''}"
+                for a in ACTIONS]
+
+
+class DemoData(NamedTuple):
+    X: np.ndarray        # (n, flat_size(K)) float32: what the pilot sees
+    y: np.ndarray        # (n,) int64: action index the human chose
+    runs: np.ndarray     # (n,) int64: a unique number per run (for splitting by run)
+    prev: np.ndarray     # (n,) int64: action on the previous tick (-1 on a run's first tick)
+    ticks: np.ndarray    # (n,) int64: tick number within the run (0 = start)
+    run_info: list       # one dict per run: file, episode_id, player, difficulty, outcome, hits
+
+
+def default_demo_files():
+    """Every per-player demo file, plus the old shared demos.sqlite if it exists."""
+    files = list(find_demo_dbs())
+    legacy = os.path.join(config.DATA_DIR, "demos.sqlite")
+    if os.path.exists(legacy):
+        files.append(legacy)
+    return files
+
+
+def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] = None,
+               outcomes: Sequence[str] = ("win",), max_hits: Optional[int] = None,
+               K: Optional[int] = None, random_starts: str = "include") -> DemoData:
+    """Load (observation, action) pairs from demo files.
+
+    files       demo .sqlite files (default: every player's file)
+    difficulty  only runs on this difficulty ("easy", "medium", "hard"); None = all
+    outcomes    only runs that ended this way (default: wins only, i.e. good demos)
+    max_hits    only runs with at most this many hits (None = no limit)
+    K           asteroid slots in the observation (default config.OBS_MAX_ASTEROIDS)
+    random_starts  recovery runs recorded with play.py --random-start:
+                   "include" (default), "exclude", or "only"
+    """
+    if random_starts not in ("include", "exclude", "only"):
+        raise ValueError("random_starts must be 'include', 'exclude' or 'only'")
+    files = list(files) if files is not None else default_demo_files()
+    X_parts, y_parts, run_parts, prev_parts, tick_parts, run_info = [], [], [], [], [], []
+
+    for path in files:
+        con = sqlite3.connect(f"file:{os.path.abspath(path)}?mode=ro", uri=True)
+        rows = con.execute("SELECT id, player, difficulty, outcome, hits, notes FROM episodes").fetchall()
+        con.close()
+        for ep_id, player, diff, outcome, hits, notes in rows:
+            is_recovery = notes == "random_start"
+            if (random_starts == "exclude" and is_recovery) or (random_starts == "only" and not is_recovery):
+                continue
+            if difficulty is not None and diff != difficulty:
+                continue
+            if outcome not in outcomes:
+                continue
+            if max_hits is not None and (hits is None or hits > max_hits):
+                continue
+            ep, steps = load_episode(path, ep_id)
+            obs_rows, acts = [], []
+            for st in steps:
+                if st["action_turn"] is None:      # final row: state after the last action
+                    continue
+                obs = build_observation(state_from_step(st), ep["settings"], K=K)
+                obs_rows.append(flatten(obs))
+                acts.append(ACTION_INDEX[(int(st["action_turn"]), int(st["action_thrust"]))])
+            if not acts:
+                continue
+            run_id = len(run_info)
+            run_info.append(dict(file=os.path.basename(path), episode_id=ep_id, player=player,
+                                 difficulty=diff, outcome=outcome, hits=hits, ticks=len(acts),
+                                 random_start=is_recovery))
+            X_parts.append(np.stack(obs_rows))
+            y_parts.append(np.array(acts, dtype=np.int64))
+            run_parts.append(np.full(len(acts), run_id, dtype=np.int64))
+            prev_parts.append(np.array([-1] + acts[:-1], dtype=np.int64))
+            tick_parts.append(np.arange(len(acts), dtype=np.int64))
+
+    if not X_parts:
+        n = flat_size(K)
+        e = np.zeros(0, np.int64)
+        return DemoData(np.zeros((0, n), np.float32), e, e, e, e, [])
+    return DemoData(np.concatenate(X_parts), np.concatenate(y_parts),
+                    np.concatenate(run_parts), np.concatenate(prev_parts),
+                    np.concatenate(tick_parts), run_info)
+
+
+def split_by_run(data: DemoData, val_fraction=0.2, seed=0):
+    """Split into train / validation by whole runs (see module docstring for why).
+    Returns two DemoData (run_info is shared, not split)."""
+    n_runs = len(data.run_info)
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(n_runs)
+    n_val = max(1, int(round(n_runs * val_fraction))) if n_runs > 1 else 0
+    val_runs = set(order[:n_val].tolist())
+    is_val = np.array([r in val_runs for r in data.runs], dtype=bool)
+    pick = lambda m: data._replace(X=data.X[m], y=data.y[m], runs=data.runs[m],
+                                   prev=data.prev[m], ticks=data.ticks[m])
+    return pick(~is_val), pick(is_val)
+
+
+# ----------------------------------------------------------------------------
+# Mirroring: the game is left-right symmetric, so every run flipped left<->right is
+# another valid demonstration. Doubles the data for free (still plain behavior cloning).
+# ----------------------------------------------------------------------------
+MIRROR_ACTION = np.array([2, 1, 0, 5, 4, 3])   # ACTIONS order: swap left/right turns, keep thrust
+
+
+def mirror_demos(data: DemoData) -> DemoData:
+    """Left-right mirror image of every example: x-positions/velocities and the heading's
+    x-part change sign, the left/right wall gaps swap, and left turns become right turns.
+    Mirrored runs get new run numbers (offset by the number of runs)."""
+    from game.observation import AST_COLUMNS, AST_DIM, SHIP_COLUMNS, SHIP_DIM
+    X = data.X.copy()
+    s = SHIP_COLUMNS.index
+    X[:, s("vx")] *= -1
+    X[:, s("cos_h")] *= -1
+    X[:, [s("gap_left"), s("gap_right")]] = X[:, [s("gap_right"), s("gap_left")]]
+    K = (X.shape[1] - SHIP_DIM) // (AST_DIM + 1)
+    for k in range(K):
+        base = SHIP_DIM + k * AST_DIM
+        X[:, base + AST_COLUMNS.index("dx")] *= -1
+        X[:, base + AST_COLUMNS.index("dvx")] *= -1
+    prev = np.where(data.prev >= 0, MIRROR_ACTION[np.maximum(data.prev, 0)], -1)
+    return data._replace(X=X, y=MIRROR_ACTION[data.y], prev=prev,
+                         runs=data.runs + len(data.run_info))
+
+
+def with_mirrored(data: DemoData) -> DemoData:
+    """Original examples plus their mirror images."""
+    m = mirror_demos(data)
+    return data._replace(X=np.vstack([data.X, m.X]), y=np.concatenate([data.y, m.y]),
+                         runs=np.concatenate([data.runs, m.runs]),
+                         prev=np.concatenate([data.prev, m.prev]),
+                         ticks=np.concatenate([data.ticks, m.ticks]),
+                         run_info=data.run_info + data.run_info)

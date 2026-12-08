@@ -4,6 +4,7 @@ Play the asteroid-field game with the keyboard (and record demos).
     python play.py --player levi          # records to data/demos_levi.sqlite
     python play.py --player levi --difficulty hard --seed 123
     python play.py --no-record
+    python play.py --player levi --random-start   # recovery demos: start near a wall
 
 In a run:      LEFT/RIGHT rotate   SPACE thrust   P pause   ESC abandon run
 Between runs:  R retry same field  N new field  1/2/3 difficulty  M speed cap on/off
@@ -20,6 +21,7 @@ import pygame
 import config
 from game.recorder import Recorder, demo_db_path
 from game.seeds import is_reserved, random_demo_seed
+from game.start_states import RANDOM_START_NOTE, apply_random_start
 from game.render import BAD, DIM, GOOD, TEXT, Renderer, interpolate_state
 from game.settings import default_settings
 from game.sim import (GAME_VERSION, OUT_OF_BOUNDS, TIMEOUT, WIN, Action,
@@ -61,6 +63,9 @@ class App:
     # -- game lifecycle ------------------------------------------------------
     def new_game(self):
         self.game = AsteroidGame(self.seed, self.difficulty, dict(self.settings))
+        self.start_label = None
+        if self.args.random_start:
+            self.start_label = apply_random_start(self.game)
         self.renderer.set_settings(self.game.s)
         self.mode = "ready"          # ready / playing / paused / over
         self.prev_state = None
@@ -76,7 +81,8 @@ class App:
         self.mode = "playing"
         self.acc = 0.0
         if self.recorder:
-            self.recorder.start_episode(self.game, self.player, GAME_VERSION)
+            self.recorder.start_episode(self.game, self.player, GAME_VERSION,
+                                        notes=RANDOM_START_NOTE if self.args.random_start else None)
 
     def end_run(self, outcome=None):
         self.final_outcome = outcome or self.game.outcome
@@ -190,6 +196,7 @@ class App:
         lines = [
             (f"Player: {self.player}", TEXT),
             (f"Seed {g.seed}  |  {g.difficulty}", TEXT),
+        ] + ([(f"RECOVERY START ({self.start_label})", BAD)] if self.start_label else []) + [
             None,
             (f"Time   {g.t:6.2f} s", TEXT),
             (f"Fuel   {g.fuel:6.2f}", TEXT),
@@ -260,6 +267,8 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, help="field seed (same seed = same asteroids)")
     ap.add_argument("--no-record", action="store_true", help="don't save runs to the database")
     ap.add_argument("--db", help="database file (default: data/demos_<player>.sqlite)")
+    ap.add_argument("--random-start", action="store_true",
+                    help="recovery demos: start near a random wall, drifting toward it")
     args = ap.parse_args(argv)
     if not config.RECORD_BY_DEFAULT:
         args.no_record = True
