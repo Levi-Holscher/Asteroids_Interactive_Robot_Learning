@@ -126,7 +126,10 @@ def test_load_mark_frames(marked_data):
 def test_agreement_and_folds(marked_data):
     frames, _ = load_mark_frames(data_dir=marked_data)
     a = agreement(frames, "min_approach", 1)       # the marks ARE the min_approach rule here
-    assert a == {"precision": 1.0, "recall": 1.0, "frames": 7}
+    assert a == {"all_caught": 1.0, "recall": 1.0, "precision": 1.0, "frames": 7,
+                 "counts": (7, 7, 7, 7, 7)}
+    b = agreement(frames, "min_approach", 2)       # 2 picks, 1 mark each: half the picks marked
+    assert (b["all_caught"], b["recall"], b["precision"]) == (1.0, 1.0, 0.5)
     folds = run_folds(frames, n_folds=5)
     assert len(folds) == 2                         # can't have more folds than runs
     for train, test in folds:

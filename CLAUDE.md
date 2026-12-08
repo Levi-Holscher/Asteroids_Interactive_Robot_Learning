@@ -76,10 +76,12 @@ Focus
   `train_focus.py`. Inputs: 8 asteroid values + ship vx, vy + 1/(1+rank) by closest_now and
   by min_approach. Biggest weights: dy (rocks above the ship), gap, d_min)
 - F6: agreement of focus model with held-out human marks — F5, D7
-  (first pass Dec 8: 93 frames / 9 runs, 5 folds split by run. Top-1 precision: focus 0.78,
-  min_approach 0.76, closest_now 0.60, random 0.09; k=2: 0.56 / 0.53 / 0.41. Focus vs
-  min_approach gap is
-  within noise at this data size; learning curve flat from 50% of runs. Rerun with more marks)
+  (first pass Dec 8: 93 frames / 9 runs, 5 folds split by run. Headline = share of frames
+  where ALL marked rocks are in the rule's top k, k = 1/2/3/5/10: focus .51/.75/.84/.97/1.00,
+  min_approach .50/.71/.82/.93/.99, closest_now .34/.49/.65/.81/.97, random ~.05-.45.
+  Focus vs min_approach gap is within noise at this data size; learning curve flat. Also
+  tried "inflated ship" rules (rocks passing within 0.01-0.15 wu ranked by soonest t*), alone
+  and as model inputs: no better than min_approach, so not kept. Rerun with more marks)
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
 
 Final: X: comparison runs for the paper — P4, P5, F7

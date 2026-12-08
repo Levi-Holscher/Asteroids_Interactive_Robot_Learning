@@ -218,11 +218,16 @@ def frames_to_rows(frames):
 def agreement(frames, rule, k, model=None, seed=0):
     """How well a rule's top-k picks match the marks, over frames with >= 1 mark.
 
-    precision = share of the picked asteroids that the person marked
-    recall    = share of the marked asteroids that were picked
-    Returns {"precision", "recall", "frames"}."""
+    all_caught = share of frames where EVERY marked asteroid is in the top k.
+                 The headline number for pruning: "if the pilot sees only these k,
+                 does it see everything the person said matters?"
+    recall     = share of the marked asteroids that are in the top k
+    precision  = share of the k picks that the person marked (falls as k grows,
+                 since people usually mark only 1-2 rocks)
+    Returns {"all_caught", "recall", "precision", "frames", "counts"}; counts holds the raw
+    tallies (frames_all_caught, frames, caught, marked, picked) for pooling over folds."""
     rng = np.random.default_rng(seed)
-    picked_and_marked = n_picked = n_marked = n_frames = 0
+    picked_and_marked = n_picked = n_marked = n_frames = n_all = 0
     for f in frames:
         if f.n_marked == 0:
             continue
@@ -232,9 +237,13 @@ def agreement(frames, rule, k, model=None, seed=0):
         n_picked += len(top)
         n_marked += f.n_marked
         n_frames += 1
-    return {"precision": picked_and_marked / n_picked if n_picked else float("nan"),
-            "recall": picked_and_marked / n_marked if n_marked else float("nan"),
-            "frames": n_frames}
+        n_all += hits == f.n_marked
+    nan = float("nan")
+    return {"all_caught": n_all / n_frames if n_frames else nan,
+            "recall": picked_and_marked / n_marked if n_marked else nan,
+            "precision": picked_and_marked / n_picked if n_picked else nan,
+            "frames": n_frames,
+            "counts": (n_all, n_frames, picked_and_marked, n_marked, n_picked)}
 
 
 def run_folds(frames, n_folds=5, seed=0):
