@@ -71,7 +71,11 @@ Pilot
   baselines `--baseline autopilot|random`; autopilot = 100% success, 2.1 hits on easy;
   `viz_runs.py` records/renders pilot runs)
 - P6: learning curves vs number of demos / training time — P4, P5
-- P7 (reach): GAIL / AIRL via the `imitation` library — P1, P4
+- P7 (reach): GAIL / AIRL via the `imitation` library — P1, P4 (not planned: needs RL
+  training; HG-DAgger chosen instead, see P8)
+- P8: HG-DAgger, a human takes over a flying pilot and the corrections retrain it — P4
+  (built Dec 8: `play_dagger.py`, `train_dagger.py`, `load_demos(dagger=...)`; walkthrough
+  in `docs/hg_dagger.md`. Round 0 score −695, hit-free 5.7%; correction rounds pending)
 
 Focus
 - F1: observation contract: function signature, array shapes, docstring, shape-correct stub.
@@ -179,6 +183,12 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
 - `game/render.py`: shared pygame drawing (Renderer); `play.py` / `replay.py` use it.
 - `play.py --player <name>`: keyboard play + recording (arrows rotate, SPACE thrust).
   `replay.py --player <name> --list` / `--episode N` (or `--db <file>`). `export_csv.py` dumps the DB to CSV. `bot_example.py`: headless loop.
+- `play_dagger.py --player <you> --pilot models/dagger_roundN.pkl [--speed 0.5]`: the pilot
+  flies, hold a key to take over; runs saved with notes "dagger", only human ticks (saved
+  keys) are training data. `train_dagger.py --round N` retrains on base demos + all
+  corrections and scores 3 pilots (results/dagger_rounds.csv). See `docs/hg_dagger.md`.
+- `run_f7.py`: F7 sweep, trains and flies a pilot per (pruning rule, k, training seed),
+  results/f7_sweep.csv, `--report` for the table. `config.MAIN_K = 5` is the main k.
 - `mark.py --marker <you> --player <whose demos> --episode N`: freeze-frame marking. Pause,
   click asteroids that matter, ENTER saves the frame (clicked = 1, every other live
   asteroid = 0); unsaved clicks are dropped when you change tick. Logic lives in
@@ -196,7 +206,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (106 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (114 tests at last count). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants

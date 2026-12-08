@@ -1,0 +1,4 @@
+round,train_seed,base_ticks,dagger_ticks,dagger_runs,n,top,wall,timeout,hits,hit_free,score
+0,0,40292,0,0,100,81,19,0,251,8,-635.0
+0,1,40292,0,0,100,85,12,3,302,2,-780.0
+0,2,40292,0,0,100,84,16,0,270,7,-670.0

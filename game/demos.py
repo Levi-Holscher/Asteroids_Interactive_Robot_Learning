@@ -55,7 +55,7 @@ def default_demo_files():
 def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] = None,
                outcomes: Sequence[str] = ("win",), max_hits: Optional[int] = None,
                K: Optional[int] = None, random_starts: str = "include",
-               prune=None) -> DemoData:
+               prune=None, dagger: str = "exclude") -> DemoData:
     """Load (observation, action) pairs from demo files.
 
     files       demo .sqlite files (default: every player's file)
@@ -67,9 +67,16 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
                    "include" (default), "exclude", or "only"
     prune       optional function obs -> obs applied before flattening, so a pilot can be
                 trained on exactly the pruned view it will fly with (task F7)
+    dagger      correction runs recorded with play_dagger.py (notes = "dagger"):
+                "exclude" (default), "include", or "only". From these runs ONLY the ticks
+                where the human held a key are used (the pilot's own ticks are not human
+                demonstrations). outcomes / max_hits don't apply to them: a correction is
+                useful even if the run went badly later.
     """
     if random_starts not in ("include", "exclude", "only"):
         raise ValueError("random_starts must be 'include', 'exclude' or 'only'")
+    if dagger not in ("include", "exclude", "only"):
+        raise ValueError("dagger must be 'include', 'exclude' or 'only'")
     files = list(files) if files is not None else default_demo_files()
     X_parts, y_parts, run_parts, prev_parts, tick_parts, run_info = [], [], [], [], [], []
 
@@ -79,35 +86,48 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
         con.close()
         for ep_id, player, diff, outcome, hits, notes in rows:
             is_recovery = notes == "random_start"
+            is_dagger = notes == "dagger"
             if (random_starts == "exclude" and is_recovery) or (random_starts == "only" and not is_recovery):
+                continue
+            if (dagger == "exclude" and is_dagger) or (dagger == "only" and not is_dagger):
                 continue
             if difficulty is not None and diff != difficulty:
                 continue
-            if outcome not in outcomes:
-                continue
-            if max_hits is not None and (hits is None or hits > max_hits):
-                continue
+            if not is_dagger:
+                if outcome not in outcomes:
+                    continue
+                if max_hits is not None and (hits is None or hits > max_hits):
+                    continue
             ep, steps = load_episode(path, ep_id)
-            obs_rows, acts = [], []
+            obs_rows, acts, human = [], [], []
             for st in steps:
                 if st["action_turn"] is None:      # final row: state after the last action
+                    continue
+                # in a dagger run, a tick with saved keys = the human was flying
+                is_human = (not is_dagger) or st.get("key_left") is not None
+                acts.append(ACTION_INDEX[(int(st["action_turn"]), int(st["action_thrust"]))])
+                human.append(is_human)
+                if not is_human:
+                    obs_rows.append(None)          # not used: the pilot's own action
                     continue
                 obs = build_observation(state_from_step(st), ep["settings"], K=K)
                 if prune is not None:
                     obs = prune(obs)
                 obs_rows.append(flatten(obs))
-                acts.append(ACTION_INDEX[(int(st["action_turn"]), int(st["action_thrust"]))])
-            if not acts:
+            keep = np.flatnonzero(human)
+            if len(keep) == 0:
                 continue
+            acts_arr = np.array(acts, dtype=np.int64)
+            prev_all = np.concatenate([[-1], acts_arr[:-1]])   # whoever acted on the tick before
             run_id = len(run_info)
             run_info.append(dict(file=os.path.basename(path), episode_id=ep_id, player=player,
-                                 difficulty=diff, outcome=outcome, hits=hits, ticks=len(acts),
-                                 random_start=is_recovery))
-            X_parts.append(np.stack(obs_rows))
-            y_parts.append(np.array(acts, dtype=np.int64))
-            run_parts.append(np.full(len(acts), run_id, dtype=np.int64))
-            prev_parts.append(np.array([-1] + acts[:-1], dtype=np.int64))
-            tick_parts.append(np.arange(len(acts), dtype=np.int64))
+                                 difficulty=diff, outcome=outcome, hits=hits, ticks=len(keep),
+                                 random_start=is_recovery, dagger=is_dagger))
+            X_parts.append(np.stack([obs_rows[i] for i in keep]))
+            y_parts.append(acts_arr[keep])
+            run_parts.append(np.full(len(keep), run_id, dtype=np.int64))
+            prev_parts.append(prev_all[keep])
+            tick_parts.append(keep.astype(np.int64))
 
     if not X_parts:
         n = flat_size(K)
