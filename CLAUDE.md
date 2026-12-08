@@ -47,6 +47,8 @@ Data & humans
 - D6: marking tool v2: auto-jump to frames worth marking, keyboard next/skip — D5
 - D7: collect 100 demo runs + 300 marked frames (everyone) — D1, D5
 - D8: ~30 frames marked by 2+ people to measure human agreement — D5
+  (10 so far, Dec 8: Levi re-marked Muktaka's 10 frames in run 2. Same rocks 4/10, at least
+  one in common 7/10. Details in `docs/focus_experiments.md`. Still want ~20 from another run)
 
 Pilot
 - P1: Gym environment wrapper (reset(seed), step(action) → observation, reward, done) — F1

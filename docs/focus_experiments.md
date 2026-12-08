@@ -5,9 +5,13 @@ we kept the simple version. Numbers come from `python train_focus.py` plus one-o
 
 ## Data
 
-- 93 marked frames from 9 runs (83 by Levi, 10 by Muktaka), all easy difficulty.
-- About 1,900 asteroid rows (the nearest 20 per frame), 113 marked "matters".
-- 80 frames have at least one mark (1.4 marks per frame on average); 13 have none.
+- 103 marked frames from 9 runs (93 by Levi, 10 by Muktaka), all easy difficulty. 10 frames
+  are marked by both people (see "Human agreement" below).
+- About 2,060 asteroid rows (the nearest 20 per frame), 128 marked "matters".
+- 90 frames have at least one mark (1.4 marks per frame on average).
+
+The tried-and-dropped experiments below were run on the first 93 frames (before the 10
+shared frames were added); the main table is updated to all 103.
 
 ## How we score
 
@@ -32,10 +36,12 @@ collision course). Size, timing and ship speed barely matter.
 
 | Rule / model             | k=1  | k=2  | k=3  | k=5  | k=10 |
 |--------------------------|------|------|------|------|------|
-| **focus model**          | 0.51 | 0.75 | 0.84 | **0.97** | 1.00 |
-| min_approach             | 0.50 | 0.71 | 0.82 | 0.93 | 0.99 |
-| closest_now              | 0.34 | 0.49 | 0.65 | 0.81 | 0.97 |
-| random                   | ~0.05| ~0.05| ~0.10| ~0.18| ~0.43|
+| **focus model**          | 0.51 | 0.77 | 0.87 | **0.97** | 1.00 |
+| min_approach             | 0.48 | 0.69 | 0.81 | 0.92 | 0.99 |
+| closest_now              | 0.33 | 0.48 | 0.62 | 0.81 | 0.97 |
+| random                   | 0.07 | 0.08 | 0.12 | 0.18 | 0.38 |
+
+(On the first 93 frames: focus .51/.75/.84/.97/1.00, min_approach .50/.71/.82/.93/.99.)
 
 The learning curve is flat: training on 25% of the runs scores the same as on 100%. More
 marks from the *same* person will not help; marks from other people might.
@@ -72,6 +78,42 @@ All of these use logistic regression; we deliberately did not try larger models 
    With the small margins, the numbers were within 0.04 of the current model. The new
    inputs got small, sign-flipping weights: "would hit a ship m bigger" is the same as
    "d_min < m", which the model already sees.
+
+## Human agreement (D8, first pass)
+
+Levi marked the same 10 frames Muktaka had marked (run 2 of `demos_muktaka.sqlite`,
+ticks 47–320), without seeing Muktaka's marks.
+
+| Frame (tick) | Levi | Muktaka |
+|---|---|---|
+| 47 | 24 | 24 |
+| 210 | 49 | 52 |
+| 218, 221, 229 | 49, 52 | 52 |
+| 240, 246 | 52 | 52 |
+| 268 | 58 | 58 |
+| 314, 320 | 21, 46 | 66 |
+
+- Same set of rocks in 4/10 frames; at least one rock in common in 7/10; mean overlap
+  (Jaccard) 0.55.
+- The usual difference is that Levi marks one extra rock (49 next to 52). Ticks 314/320
+  are a real disagreement: no rock in common.
+
+Focus model trained only on other runs (Levi's 83 frames), scored on these 10 frames:
+
+| All of the person's marks in the top k | k=1 | k=2 | k=3 | k=5 |
+|---|---|---|---|---|
+| focus vs Levi | 4/10 | 9/10 | 10/10 | 10/10 |
+| focus vs Muktaka | 7/10 | 9/10 | 9/10 | 10/10 |
+| min_approach vs Levi | 3/10 | 5/10 | 7/10 | 9/10 |
+| min_approach vs Muktaka | 8/10 | 10/10 | 10/10 | 10/10 |
+| closest_now vs Levi | 3/10 | 4/10 | 4/10 | 8/10 |
+| closest_now vs Muktaka | 4/10 | 5/10 | 5/10 | 8/10 |
+
+Reading: two people agree exactly less than half the time, but a top-5 from the model
+(trained on Levi only) contained everything *either* person marked in all 10 frames.
+Muktaka's marks follow min_approach closely; Levi's less so. Caveat: 10 frames from one
+run, mostly a few seconds apart, so this is closer to 4–5 independent situations than 10.
+Next: ~20 more shared frames from a different run and a third person.
 
 ## Takeaways for the paper
 
