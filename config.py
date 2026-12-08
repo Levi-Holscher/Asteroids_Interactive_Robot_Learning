@@ -149,6 +149,12 @@ FOCUS_C = 1.0                # logistic regression strength; smaller = simpler, 
 FOCUS_FOLDS = 5              # held-out check: runs split into this many groups
 
 # ----------------------------------------------------------------------------
+# F7 sweep (run_f7.py): pilots that see only k asteroids picked by a rule
+# ----------------------------------------------------------------------------
+F7_KS = (1, 2, 3, 5, 10)     # asteroids kept visible
+F7_TRAIN_SEEDS = 3           # pilots per setting (pilots differ a lot by training seed)
+
+# ----------------------------------------------------------------------------
 # Display
 # ----------------------------------------------------------------------------
 PIXELS_PER_UNIT = 210        # window size = (FIELD + 2*margin) * this (lower it if the window is too tall)

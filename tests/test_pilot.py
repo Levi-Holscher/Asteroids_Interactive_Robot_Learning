@@ -1,6 +1,7 @@
 """Tests for the demo loader, mirroring, the behavior cloning pilot and pruning."""
 
 import numpy as np
+import pytest
 
 import config
 from evaluate import AutopilotBaseline, prune, run_episode, summarize
@@ -77,6 +78,50 @@ def test_train_bc_wall_inputs_flag(tmp_path, monkeypatch):
     assert pilot.wall_inputs
     game = AsteroidGame(seed=9, difficulty="easy")
     assert pilot.act(build_observation(game.get_state(), game.s)) in ACTIONS
+
+
+def test_prune_focus_rule_uses_the_model():
+    game = AsteroidGame(seed=5, difficulty="medium")
+    obs = build_observation(game.get_state(), game.s)
+
+    class FavorLast:                        # stand-in model: likes the farthest slots
+        def probs(self, o):
+            return np.where(o.mask == 1, np.arange(o.K, dtype=float), -1.0)
+    pruned = prune(obs, "focus", 2, focus_model=FavorLast())
+    real = np.flatnonzero(obs.mask)
+    assert np.flatnonzero(pruned.mask).tolist() == sorted(real[-2:].tolist())
+    with pytest.raises(ValueError):
+        prune(obs, "focus", 2)              # no model given
+
+
+def test_load_demos_can_prune_while_loading(tmp_path):
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db, seeds=(1,))
+    full = load_demos([str(db)])
+    pruned = load_demos([str(db)], prune=lambda o: prune(o, "closest_now", 2))
+    K = config.OBS_MAX_ASTEROIDS
+    mask_full, mask_pruned = full.X[:, -K:], pruned.X[:, -K:]
+    assert (mask_pruned.sum(axis=1) <= 2).all()
+    assert (mask_pruned <= mask_full).all()
+    assert (pruned.y == full.y).all()
+
+
+def test_run_f7_tiny_sweep(tmp_path, monkeypatch, capsys):
+    import run_f7
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db)
+    real_run_one = run_f7.run_one
+    monkeypatch.setattr(run_f7, "run_one", lambda *a: real_run_one(*a, demo_files=[str(db)]))
+    out = str(tmp_path / "f7.csv")
+    args = ["--rules", "all", "closest_now", "random", "--ks", "1", "--train-seeds", "1",
+            "--n", "2", "--out", out]
+    assert run_f7.main(args) == 0
+    rows = run_f7.read_rows(out)
+    assert {(r["rule"], r["k"]) for r in rows} == {("all", 0), ("closest_now", 1), ("random", 1)}
+    assert all(r["n"] == 2 for r in rows)
+    assert run_f7.main(args) == 0               # rerun: everything already done, nothing added
+    assert len(run_f7.read_rows(out)) == 3
+    assert "closest_now" in capsys.readouterr().out
 
 
 def test_prune_keeps_k_slots():

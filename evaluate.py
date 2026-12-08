@@ -27,13 +27,13 @@ import config
 from game.observation import build_observation
 from game.sim import Action, AsteroidGame
 
-PRUNE_RULES = ("all", "closest_now", "min_approach", "random")
+PRUNE_RULES = ("all", "closest_now", "min_approach", "random", "focus")
 
 
 # ----------------------------------------------------------------------------
 # Pruning: which asteroid slots the pilot is allowed to see
 # ----------------------------------------------------------------------------
-def prune(obs, rule="all", k=None, rng=None):
+def prune(obs, rule="all", k=None, rng=None, focus_model=None):
     """Return obs with only k slots visible, chosen by `rule`. Slots are already
     nearest-first, so 'closest_now' = the first k real slots.
 
@@ -42,7 +42,9 @@ def prune(obs, rule="all", k=None, rng=None):
         min_approach  smallest predicted miss distance d_min over the look-ahead (straight-line
                       motion), ties by earlier t*. Not "soonest to hit": among rocks on a
                       collision course it prefers the most head-on one. (Was called "soonest".)
-        random        k random visible slots"""
+        random        k random visible slots
+        focus         the k slots the focus model (game/focus.py) scores highest;
+                      needs focus_model= (load with FocusModel.load("models/focus.pkl"))"""
     from game.observation import AST_COLUMNS, with_mask
     if rule == "all" or k is None:
         return obs
@@ -58,6 +60,11 @@ def prune(obs, rule="all", k=None, rng=None):
         keep_idx = real[np.lexsort((t_star, d_min))[:k]]
     elif rule == "random":
         keep_idx = (rng or np.random.default_rng()).choice(real, size=k, replace=False)
+    elif rule == "focus":
+        if focus_model is None:
+            raise ValueError("rule 'focus' needs focus_model= (run train_focus.py first)")
+        p = focus_model.probs(obs)
+        keep_idx = real[np.argsort(-p[real], kind="stable")[:k]]
     else:
         raise ValueError(f"unknown prune rule {rule!r}; choose from {PRUNE_RULES}")
     keep = np.zeros_like(obs.mask, dtype=bool)
@@ -93,7 +100,7 @@ class RandomBaseline:
 # ----------------------------------------------------------------------------
 # Running episodes
 # ----------------------------------------------------------------------------
-def run_episode(policy, seed, difficulty, rule="all", k=None, rng=None):
+def run_episode(policy, seed, difficulty, rule="all", k=None, rng=None, focus_model=None):
     """Fly one run. `policy` is a pilot with .act(obs) or a baseline with .act_game(game)."""
     game = AsteroidGame(seed=seed, difficulty=difficulty)
     if hasattr(policy, "reset"):
@@ -103,7 +110,7 @@ def run_episode(policy, seed, difficulty, rule="all", k=None, rng=None):
             action = policy.act_game(game)
         else:
             obs = build_observation(game.get_state(), game.s)
-            action = policy.act(prune(obs, rule, k, rng))
+            action = policy.act(prune(obs, rule, k, rng, focus_model))
         game.step(action)
     return dict(seed=seed, outcome=game.outcome, hits=game.hits, time=game.t, fuel=game.fuel)
 
@@ -142,9 +149,10 @@ def format_summary(name, s):
             f"(win {o['win']} / out {o['out_of_bounds']} / timeout {o['timeout']})")
 
 
-def evaluate(policy, seeds, difficulty, rule="all", k=None, seed=0):
+def evaluate(policy, seeds, difficulty, rule="all", k=None, seed=0, focus_model=None):
     rng = np.random.default_rng(seed)
-    return summarize([run_episode(policy, s, difficulty, rule, k, rng) for s in seeds])
+    return summarize([run_episode(policy, s, difficulty, rule, k, rng, focus_model)
+                      for s in seeds])
 
 
 def main(argv=None):
@@ -156,6 +164,8 @@ def main(argv=None):
     ap.add_argument("--n", type=int, help="use only the first n seeds (quick checks)")
     ap.add_argument("--prune", choices=PRUNE_RULES, default="all")
     ap.add_argument("--k", type=int, help="asteroids kept visible when pruning")
+    ap.add_argument("--focus-model", default="models/focus.pkl",
+                    help="focus model for --prune focus (from train_focus.py)")
     args = ap.parse_args(argv)
 
     seeds = config.TEST_SEEDS if args.seeds == "test" else config.VALIDATION_SEEDS
@@ -172,7 +182,11 @@ def main(argv=None):
     else:
         ap.error("give --pilot or --baseline")
     t0 = time.time()
-    s = evaluate(policy, seeds, args.difficulty, args.prune, args.k)
+    focus_model = None
+    if args.prune == "focus":
+        from game.focus import FocusModel
+        focus_model = FocusModel.load(args.focus_model)
+    s = evaluate(policy, seeds, args.difficulty, args.prune, args.k, focus_model=focus_model)
     print(format_summary(name, s))
     print(f"({args.seeds} seeds, {args.difficulty}, {time.time() - t0:.0f} s)")
 

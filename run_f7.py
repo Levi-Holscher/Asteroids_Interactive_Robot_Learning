@@ -1,0 +1,178 @@
+"""
+F7: do pilots that see only k asteroids fly better when a human-trained focus model
+picks those k, instead of a hand-made rule or chance?
+
+For every (rule, k) and every training seed:
+    1. load the human demos, pruning each tick's observation with that rule and k
+       (so the pilot trains on exactly the view it will fly with)
+    2. train a behavior cloning pilot (mirrored data, wall inputs: the best setup so far)
+    3. fly it on the validation fields, pruning the same way every tick
+"all" (sees all 20 nearest asteroids) is the baseline.
+
+    python run_f7.py                       # full sweep, ~1-2 h on one core
+    python run_f7.py --jobs 4              # use 4 CPU cores
+    python run_f7.py --rules all focus --ks 3 --train-seeds 1 --n 20    # quick check
+    python run_f7.py --report              # only print the table from the results file
+
+Results go to results/f7_sweep.csv, one row per pilot, written as each one finishes.
+Rerunning skips pilots already in the file, so an interrupted sweep picks up where it
+stopped (delete the file, or use --out, to start over).
+
+Table: per (rule, k), the pilots' flights are pooled. success = share of runs that crossed
+the top (95% interval over all pooled runs); "pilots" lists each pilot's own success rate,
+because pilots trained with different seeds can differ a lot.
+"""
+
+import argparse
+import csv
+import math
+import os
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+
+import numpy as np
+
+import config
+
+RULES = ("all", "focus", "min_approach", "closest_now", "random")
+FIELDS = ("rule", "k", "train_seed", "n", "wins", "hits_total", "hit_free_wins",
+          "out_of_bounds", "timeout", "train_examples", "seconds")
+
+
+def settings_list(rules, ks):
+    """(rule, k) pairs; 'all' has no k (stored as 0)."""
+    out = []
+    for rule in rules:
+        if rule == "all":
+            out.append(("all", 0))
+        else:
+            out.extend((rule, k) for k in ks)
+    return out
+
+
+def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None):
+    """Train one pruned pilot and fly it. Returns a result row (dict)."""
+    from evaluate import prune, run_episode
+    from game.demos import load_demos, with_mirrored
+    from game.pilot import BCPilot
+
+    t0 = time.time()
+    focus_model = None
+    if rule == "focus":
+        from game.focus import FocusModel
+        focus_model = FocusModel.load(focus_path)
+    kk = None if rule == "all" else k
+    train_rng = np.random.default_rng(1000 + train_seed)        # only used by "random"
+    data = load_demos(demo_files, difficulty=difficulty,
+                      prune=lambda obs: prune(obs, rule, kk, train_rng, focus_model))
+    data = with_mirrored(data)
+    pilot = BCPilot(seed=train_seed, wall_inputs=True).fit(data)
+
+    fly_rng = np.random.default_rng(2000 + train_seed)
+    runs = [run_episode(pilot, s, difficulty, rule, kk, fly_rng, focus_model) for s in seeds]
+    return dict(rule=rule, k=k, train_seed=train_seed, n=len(runs),
+                wins=sum(r["outcome"] == "win" for r in runs),
+                hits_total=sum(r["hits"] for r in runs),
+                hit_free_wins=sum(r["outcome"] == "win" and r["hits"] == 0 for r in runs),
+                out_of_bounds=sum(r["outcome"] == "out_of_bounds" for r in runs),
+                timeout=sum(r["outcome"] == "timeout" for r in runs),
+                train_examples=len(data.y), seconds=round(time.time() - t0, 1))
+
+
+def read_rows(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="") as f:
+        return [{k: (v if k == "rule" else float(v) if k == "seconds" else int(v))
+                 for k, v in row.items()} for row in csv.DictReader(f)]
+
+
+def append_row(path, row):
+    new = not os.path.exists(path)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({k: row[k] for k in FIELDS})
+
+
+def report(rows):
+    """Print one line per (rule, k): pooled success with a 95% interval, hits per run,
+    hit-free wins, and each pilot's own success rate."""
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["rule"], r["k"]), []).append(r)
+    order = {rule: i for i, rule in enumerate(RULES)}
+    print(f"\n{'rule':13s} {'k':>3s}  {'success [95%]':18s} {'hits/run':>8s} "
+          f"{'hit-free':>8s}  {'out/timeout':>11s}  pilots")
+    last_k = None
+    for (rule, k), rs in sorted(groups.items(), key=lambda kv: (kv[0][1], order.get(kv[0][0], 99))):
+        if k != last_k and last_k is not None:
+            print()
+        last_k = k
+        n = sum(r["n"] for r in rs)
+        p = sum(r["wins"] for r in rs) / n
+        half = 1.96 * math.sqrt(max(p * (1 - p), 1e-12) / n)
+        hits = sum(r["hits_total"] for r in rs) / n
+        clean = sum(r["hit_free_wins"] for r in rs) / n
+        oob = sum(r["out_of_bounds"] for r in rs)
+        to = sum(r["timeout"] for r in rs)
+        each = " ".join(f"{r['wins'] / r['n']:.0%}" for r in sorted(rs, key=lambda r: r["train_seed"]))
+        kk = "-" if rule == "all" else str(k)
+        print(f"{rule:13s} {kk:>3s}  {p:5.1%} [{max(0, p - half):.0%}-{min(1, p + half):.0%}]"
+              f"{'':4s} {hits:8.2f} {clean:8.1%}  {oob:5d}/{to:<5d}  {each}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--rules", nargs="+", default=list(RULES), choices=RULES)
+    ap.add_argument("--ks", nargs="+", type=int, default=list(config.F7_KS))
+    ap.add_argument("--train-seeds", type=int, default=config.F7_TRAIN_SEEDS,
+                    help="pilots per setting (different random training starts)")
+    ap.add_argument("--n", type=int, default=None, help="fly only the first n validation fields")
+    ap.add_argument("--difficulty", default="easy")
+    ap.add_argument("--focus-model", default="models/focus.pkl")
+    ap.add_argument("--out", default="results/f7_sweep.csv")
+    ap.add_argument("--jobs", type=int, default=1, help="CPU cores to use")
+    ap.add_argument("--report", action="store_true", help="only print the table")
+    args = ap.parse_args(argv)
+
+    if args.report:
+        report(read_rows(args.out))
+        return 0
+    if "focus" in args.rules and not os.path.exists(args.focus_model):
+        print(f"No focus model at {args.focus_model}; run  python train_focus.py  first.")
+        return 1
+
+    seeds = list(config.VALIDATION_SEEDS)
+    seeds = seeds[: args.n] if args.n else seeds
+    done = {(r["rule"], r["k"], r["train_seed"]) for r in read_rows(args.out)}
+    jobs = [(rule, k, s) for rule, k in settings_list(args.rules, args.ks)
+            for s in range(args.train_seeds) if (rule, k, s) not in done]
+    print(f"{len(jobs)} pilots to train and fly ({len(done)} already in {args.out}), "
+          f"{len(seeds)} fields each, {args.jobs} core(s)")
+
+    t0 = time.time()
+    def finished(row, i):
+        append_row(args.out, row)
+        print(f"[{i}/{len(jobs)}] {row['rule']:12s} k={row['k']:<2d} seed {row['train_seed']}: "
+              f"{row['wins']}/{row['n']} wins, {row['hits_total'] / row['n']:.2f} hits/run "
+              f"({row['seconds']:.0f} s; {(time.time() - t0) / 60:.0f} min so far)", flush=True)
+
+    if args.jobs <= 1:
+        for i, (rule, k, s) in enumerate(jobs, 1):
+            finished(run_one(rule, k, s, seeds, args.difficulty, args.focus_model), i)
+    else:
+        with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+            futs = [pool.submit(run_one, rule, k, s, seeds, args.difficulty, args.focus_model)
+                    for rule, k, s in jobs]
+            for i, fut in enumerate(as_completed(futs), 1):
+                finished(fut.result(), i)
+    report(read_rows(args.out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

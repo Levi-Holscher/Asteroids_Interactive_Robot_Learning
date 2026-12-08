@@ -54,7 +54,8 @@ def default_demo_files():
 
 def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] = None,
                outcomes: Sequence[str] = ("win",), max_hits: Optional[int] = None,
-               K: Optional[int] = None, random_starts: str = "include") -> DemoData:
+               K: Optional[int] = None, random_starts: str = "include",
+               prune=None) -> DemoData:
     """Load (observation, action) pairs from demo files.
 
     files       demo .sqlite files (default: every player's file)
@@ -64,6 +65,8 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
     K           asteroid slots in the observation (default config.OBS_MAX_ASTEROIDS)
     random_starts  recovery runs recorded with play.py --random-start:
                    "include" (default), "exclude", or "only"
+    prune       optional function obs -> obs applied before flattening, so a pilot can be
+                trained on exactly the pruned view it will fly with (task F7)
     """
     if random_starts not in ("include", "exclude", "only"):
         raise ValueError("random_starts must be 'include', 'exclude' or 'only'")
@@ -90,6 +93,8 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
                 if st["action_turn"] is None:      # final row: state after the last action
                     continue
                 obs = build_observation(state_from_step(st), ep["settings"], K=K)
+                if prune is not None:
+                    obs = prune(obs)
                 obs_rows.append(flatten(obs))
                 acts.append(ACTION_INDEX[(int(st["action_turn"]), int(st["action_thrust"]))])
             if not acts:
