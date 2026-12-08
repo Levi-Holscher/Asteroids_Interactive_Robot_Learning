@@ -65,6 +65,20 @@ def test_pilot_trains_and_acts(tmp_path):
     assert BCPilot.load(str(tmp_path / "p.pkl")).act(build_observation(game.get_state(), game.s)) in ACTIONS
 
 
+def test_train_bc_wall_inputs_flag(tmp_path, monkeypatch):
+    import train_bc
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db)
+    real_load = train_bc.load_demos           # train on the tiny bot file, not real demos
+    monkeypatch.setattr(train_bc, "load_demos", lambda **kw: real_load([str(db)], **kw))
+    out = tmp_path / "wall.pkl"
+    train_bc.main(["--wall-inputs", "--out", str(out)])
+    pilot = BCPilot.load(str(out))
+    assert pilot.wall_inputs
+    game = AsteroidGame(seed=9, difficulty="easy")
+    assert pilot.act(build_observation(game.get_state(), game.s)) in ACTIONS
+
+
 def test_prune_keeps_k_slots():
     game = AsteroidGame(seed=5, difficulty="medium")
     obs = build_observation(game.get_state(), game.s)
