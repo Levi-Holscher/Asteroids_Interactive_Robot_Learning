@@ -83,11 +83,11 @@ def test_prune_keeps_k_slots():
     game = AsteroidGame(seed=5, difficulty="medium")
     obs = build_observation(game.get_state(), game.s)
     assert obs.mask.sum() > 3
-    for rule in ("closest", "soonest", "random"):
+    for rule in ("closest_now", "min_approach", "random"):
         pruned = prune(obs, rule, 3, np.random.default_rng(0))
         assert pruned.mask.sum() == 3
         assert (pruned.mask <= obs.mask).all()          # only hides, never adds
-    assert (prune(obs, "closest", 3).mask[:3] == 1).all()   # slots are nearest-first
+    assert (prune(obs, "closest_now", 3).mask[:3] == 1).all()   # slots are nearest-first
     assert prune(obs, "all").mask.sum() == obs.mask.sum()
 
 

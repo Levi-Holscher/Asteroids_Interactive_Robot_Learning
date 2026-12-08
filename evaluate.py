@@ -2,7 +2,7 @@
 Evaluation (P5): fly a pilot on held-out asteroid fields and report how it did.
 
     python evaluate.py --pilot models/bc_easy.pkl                      # validation seeds
-    python evaluate.py --pilot models/bc_easy.pkl --prune closest --k 3
+    python evaluate.py --pilot models/bc_easy.pkl --prune closest_now --k 3
     python evaluate.py --baseline autopilot                            # simple baselines
     python evaluate.py --pilot models/bc_easy.pkl --seeds test         # final paper run (once!)
 
@@ -27,7 +27,7 @@ import config
 from game.observation import build_observation
 from game.sim import Action, AsteroidGame
 
-PRUNE_RULES = ("all", "closest", "soonest", "random")
+PRUNE_RULES = ("all", "closest_now", "min_approach", "random")
 
 
 # ----------------------------------------------------------------------------
@@ -35,17 +35,24 @@ PRUNE_RULES = ("all", "closest", "soonest", "random")
 # ----------------------------------------------------------------------------
 def prune(obs, rule="all", k=None, rng=None):
     """Return obs with only k slots visible, chosen by `rule`. Slots are already
-    nearest-first, so 'closest' = the first k real slots."""
+    nearest-first, so 'closest_now' = the first k real slots.
+
+    Rules:
+        closest_now   smallest gap right now
+        min_approach  smallest predicted miss distance d_min over the look-ahead (straight-line
+                      motion), ties by earlier t*. Not "soonest to hit": among rocks on a
+                      collision course it prefers the most head-on one. (Was called "soonest".)
+        random        k random visible slots"""
     from game.observation import AST_COLUMNS, with_mask
     if rule == "all" or k is None:
         return obs
     real = np.flatnonzero(obs.mask)
     if len(real) <= k:
         return obs
-    if rule == "closest":
+    if rule == "closest_now":
         keep_idx = real[:k]
-    elif rule == "soonest":
-        # most threatening first: smallest predicted miss distance, then soonest t*
+    elif rule == "min_approach":
+        # smallest predicted miss distance first, ties by earlier t*
         d_min = obs.ast[real, AST_COLUMNS.index("d_min")]
         t_star = obs.ast[real, AST_COLUMNS.index("t_star")]
         keep_idx = real[np.lexsort((t_star, d_min))[:k]]

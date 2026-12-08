@@ -13,7 +13,7 @@ Work is split into three lanes so all three people can work at once. Lanes not y
 |---|---|---|
 | Data & humans | TBD | game tweaks, held-out test seeds, demo recording, freeze-frame marking tool, marking sessions |
 | Pilot | TBD | Gym environment wrapper, behavior cloning warm-start pilot, GAIL/AIRL if time allows, evaluation script |
-| Focus | TBD | observation builder, focus model, pruning rules (focus / closest / soonest / random) |
+| Focus | TBD | observation builder, focus model, pruning rules (focus / closest_now / min_approach / random) |
 
 - Levi is newer to CS and git: explain commands and changes step by step, with diagrams
   where helpful, before doing them.
@@ -81,8 +81,11 @@ Focus
   medium 10%, hard 12%; nearly all have t* ≥ 1.5 s, median 2.2 s, so they get a slot as
   they approach. Slot order still nearest-first; the team decides whether to change it)
 - F3: rule-based fake marks (e.g. relevant if d_min < threshold) — F2
-- F4: pruning rules (all / closest / soonest-to-hit / random) that set the mask — F1 (done
-  Dec 7: `prune()` in `evaluate.py`, `--prune RULE --k N`)
+- F4: pruning rules (all / closest_now / min_approach / random) that set the mask — F1 (done
+  Dec 7: `prune()` in `evaluate.py`, `--prune RULE --k N`).
+  closest_now = smallest gap right now; min_approach = smallest predicted miss distance
+  d_min over the look-ahead (was called "soonest"; it is not soonest-to-hit: among rocks on
+  a collision course it prefers the most head-on one, not the earliest)
 - F5: focus model (logistic regression first) — F2, F3 (later: D7)
 - F6: agreement of focus model with held-out human marks — F5, D7
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
@@ -135,7 +138,7 @@ interventions).
 5. **Focus model**: predicts per-asteroid relevance from the observation rows, trained on the marks.
    Check agreement with held-out human marks.
 6. **Pruned pilots**: pilot sees only the top-k asteroids (k = 1, 2, 3, maybe 5) chosen by:
-   focus model / closest / soonest-to-hit / random, plus the see-everything baseline.
+   focus model / closest_now / min_approach / random, plus the see-everything baseline.
 7. **Evaluation**: 100 held-out seeds (never used for demos), 95% confidence intervals.
 Optional/reach: human-in-the-loop corrections during training; recovering a reward function.
 
