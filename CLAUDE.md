@@ -82,8 +82,9 @@ Focus
   Focus vs min_approach gap is within noise at this data size; learning curve flat. Also
   tried "inflated ship" rules (rocks passing within 0.01-0.15 wu ranked by soonest t*), alone
   and as model inputs, plus per-margin impact inputs (hits_m flag + t_hit_m time to first
-  come within m, m = 0.01/0.03/0.07): no better than the 12-input model, so not kept. Only
-  40 of 113 marked rocks come within 0.07 wu; people also mark near misses. Rerun with more marks)
+  come within m; tried m = 0.01/0.03/0.07 and 0.05/0.15/0.30, the larger set covering 98 of
+  113 marked rocks): no better than the 12-input model, so not kept. The impact inputs
+  repeat what d_min already says. Rerun with more marks)
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
 
 Final: X: comparison runs for the paper — P4, P5, F7
