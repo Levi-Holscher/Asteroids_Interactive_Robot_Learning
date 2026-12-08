@@ -13,7 +13,7 @@ Work is split into three lanes so all three people can work at once. Lanes not y
 |---|---|---|
 | Data & humans | TBD | game tweaks, held-out test seeds, demo recording, freeze-frame marking tool, marking sessions |
 | Pilot | TBD | Gym environment wrapper, behavior cloning warm-start pilot, GAIL/AIRL if time allows, evaluation script |
-| Focus | TBD | observation builder, focus model, pruning rules (focus / closest / soonest / random) |
+| Focus | TBD | observation builder, focus model, pruning rules (focus / closest_now / min_approach / random) |
 
 - Levi is newer to CS and git: explain commands and changes step by step, with diagrams
   where helpful, before doing them.
@@ -67,9 +67,19 @@ Focus
   medium 10%, hard 12%; nearly all have t* ≥ 1.5 s, median 2.2 s, so they get a slot as
   they approach. Slot order still nearest-first; the team decides whether to change it)
 - F3: rule-based fake marks (e.g. relevant if d_min < threshold) — F2
-- F4: pruning rules (all / closest / soonest-to-hit / random) that set the mask — F1
+- F4: pruning rules (all / closest_now / min_approach / random) that set the mask — F1.
+  closest_now = smallest gap right now; min_approach = smallest predicted miss distance
+  d_min over the look-ahead (was called "soonest"; it is not soonest-to-hit: among rocks on
+  a collision course it prefers the most head-on one, not the earliest)
 - F5: focus model (logistic regression first) — F2, F3 (later: D7)
+  (done Dec 8, trained on real marks, so F3 fake marks were skipped: `game/focus.py`,
+  `train_focus.py`. Inputs: 8 asteroid values + ship vx, vy + 1/(1+rank) by closest_now and
+  by min_approach. Biggest weights: dy (rocks above the ship), gap, d_min)
 - F6: agreement of focus model with held-out human marks — F5, D7
+  (first pass Dec 8: 93 frames / 9 runs, 5 folds split by run. Top-1 precision: focus 0.78,
+  min_approach 0.76, closest_now 0.60, random 0.09; k=2: 0.56 / 0.53 / 0.41. Focus vs
+  min_approach gap is
+  within noise at this data size; learning curve flat from 50% of runs. Rerun with more marks)
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
 
 Final: X: comparison runs for the paper — P4, P5, F7
@@ -120,7 +130,7 @@ interventions).
 5. **Focus model**: predicts per-asteroid relevance from the observation rows, trained on the marks.
    Check agreement with held-out human marks.
 6. **Pruned pilots**: pilot sees only the top-k asteroids (k = 1, 2, 3, maybe 5) chosen by:
-   focus model / closest / soonest-to-hit / random, plus the see-everything baseline.
+   focus model / closest_now / min_approach / random, plus the see-everything baseline.
 7. **Evaluation**: 100 held-out seeds (never used for demos), 95% confidence intervals.
 Optional/reach: human-in-the-loop corrections during training; recovering a reward function.
 
@@ -151,6 +161,10 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   asteroid = 0); unsaved clicks are dropped when you change tick. Logic lives in
   `MarkSession` (no pygame, tested). Storage: `game/marks.py` (`MarkStore`,
   `marks_db_path()`, `find_marks_dbs()`, `load_marks()`), one file per marker.
+- `train_focus.py`: trains the focus model on all marks files, prints held-out agreement
+  (focus / min_approach / closest_now / random, top-k precision and recall), a learning curve and the
+  weights, saves `models/focus.pkl`. Code in `game/focus.py`: `FocusModel`, `focus_inputs()`,
+  `rank_slots(obs, rule, model)` (best-first slot order, for F7 pruning), `load_mark_frames()`.
 - Second game **Dodge Run**: `dodge_config.py`, `game/dodge.py` (`DodgeGame`, 3 actions,
   same `Action` type: turn +1 = slide left), `play_dodge.py`, DB `data/dodge_demos.sqlite`.
   Score = hits only; movement is tracked but not scored.
@@ -159,7 +173,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (91 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (99 tests at last count on this branch). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants

@@ -59,7 +59,7 @@ Rules
       farthest are dropped.
     - t_star and d_min assume straight-line motion at the current relative velocity
       (asteroid acceleration and bounces are ignored; fine over a ~2.5 s horizon).
-    - Pruning (focus model / closest / soonest / random) ONLY sets entries of `mask` to 0
+    - Pruning (focus model / closest_now / min_approach / random) ONLY sets entries of `mask` to 0
       via `with_mask()`. It never reorders or removes rows, so the pilot code is identical
       in every experiment condition.
     - Everything is computed from the raw recorded state, so old demos can be
