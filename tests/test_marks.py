@@ -165,6 +165,23 @@ def test_delete_removes_saved_frame(session):
     assert session.marked_ticks() == []
 
 
+def test_save_auto_advances(session):
+    session.advance_ticks = 10
+    session.go_to(5)
+    a = next(x for x in session.step["asteroids"] if not x["spent"])
+    saved_tick = session.tick
+    session.click(a["x"], a["y"])
+    assert session.save()
+    assert session.i == 15                              # jumped 10 steps ahead
+    assert "dropped" not in session.status              # the clicks were saved, not dropped
+    assert session.selected == set() and session.saved is None   # a fresh frame
+    saved = session.store.load_frame("demos_levi.sqlite", session.ep["id"], saved_tick)
+    assert {i for i, r in saved.items() if r} == {a["id"]}
+    session.go_to(25)
+    assert session.save()
+    assert session.i == session.last and "end of run" in session.status   # stops at the end
+
+
 def test_mark_main_missing_file(tmp_path):
     assert mark.main(["--marker", "a", "--db", str(tmp_path / "nope.sqlite")]) == 1
     assert not (tmp_path / "nope.sqlite").exists()

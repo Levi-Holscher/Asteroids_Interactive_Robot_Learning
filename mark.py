@@ -13,7 +13,9 @@ Controls
     SPACE        play / pause                 LEFT/RIGHT   step 1 tick (SHIFT: 10 ticks)
     UP/DOWN      speed x2 / x0.5              HOME         back to the start
     CLICK        (paused) mark / unmark an asteroid as relevant
-    ENTER        save this frame: clicked = relevant, every other live asteroid = not relevant
+    ENTER        save this frame: clicked = relevant, every other live asteroid = not relevant,
+                 then jump 1 s ahead (config.MARK_AUTO_ADVANCE_S; --advance 0.5 / --advance 0)
+                 so marking is just: look, click, ENTER, repeat
     C            clear your clicks on this frame
     DELETE/BACKSPACE   remove this frame's saved marks
     ESC          quit
@@ -41,12 +43,13 @@ class MarkSession:
     `i` is the index of the current step; `selected` holds the asteroid ids clicked as
     relevant on that step; `saved` is what is stored for that step ({id: 0/1} or None)."""
 
-    def __init__(self, store, demo_file, episode, steps, marker):
+    def __init__(self, store, demo_file, episode, steps, marker, advance_ticks=0):
         self.store = store
         self.demo_file = demo_file
         self.ep = episode
         self.steps = steps
         self.marker = marker
+        self.advance_ticks = advance_ticks   # after a save, move this many steps ahead (0 = stay)
         self.last = len(steps) - 1
         self.i = 0
         self.selected = set()
@@ -130,7 +133,11 @@ class MarkSession:
         self.store.save_frame(self.demo_file, self.ep["id"], self.tick, ids,
                               self.selected, self.marker)
         self._load()
-        self.status = f"Saved tick {self.tick}: {len(self.selected)} of {len(ids)} relevant"
+        msg = f"Saved tick {self.tick}: {len(self.selected)} of {len(ids)} relevant"
+        if self.advance_ticks > 0:
+            self.go_to(self.i + self.advance_ticks)
+            msg += f" -> now at tick {self.tick}" if self.can_mark() else " -> end of run"
+        self.status = msg
         return True
 
     def delete(self):
@@ -157,6 +164,9 @@ def main(argv=None):
     ap.add_argument("--episode", type=int, help="episode id (default: the most recent)")
     ap.add_argument("--list", action="store_true", help="list the episodes and quit")
     ap.add_argument("--marks-db", help="marks file (default: data/marks_<marker>.sqlite)")
+    ap.add_argument("--advance", type=float, default=config.MARK_AUTO_ADVANCE_S,
+                    help="seconds to jump ahead after ENTER saves a frame (0 = stay; "
+                         f"default {config.MARK_AUTO_ADVANCE_S})")
     args = ap.parse_args(argv)
 
     db = resolve_demo_db(args.db, args.player)
@@ -179,7 +189,8 @@ def main(argv=None):
     marks_path = args.marks_db or marks_db_path(args.marker)
     print(f"Saving marks to {marks_path}")
     store = MarkStore(marks_path)
-    session = MarkSession(store, os.path.basename(db), ep, steps, args.marker)
+    advance_ticks = max(0, round(args.advance * ep["settings"]["TICK_HZ"]))
+    session = MarkSession(store, os.path.basename(db), ep, steps, args.marker, advance_ticks)
     try:
         run_window(session)
     finally:
@@ -283,7 +294,7 @@ def run_window(session):
             None,
             ("SPACE play/pause", DIM),
             ("LEFT/RIGHT step (SHIFT x10)", DIM),
-            ("CLICK mark   ENTER save", DIM),
+            ("CLICK mark   ENTER save" + ("+next" if session.advance_ticks else ""), DIM),
             ("C clear   DEL remove saved", DIM),
             ("UP/DOWN speed  HOME start", DIM),
             ("ESC quit", DIM),
