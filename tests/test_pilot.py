@@ -178,3 +178,41 @@ def test_random_start_near_wall_and_tagged(tmp_path):
     assert len(load_demos([str(db)], random_starts="exclude").run_info) == 1
     only = load_demos([str(db)], random_starts="only").run_info
     assert len(only) == 1 and only[0]["random_start"]
+
+
+def test_compact_slots_moves_visible_rocks_first():
+    from game.observation import flatten
+    from game.pilot import compact_slots
+    game = AsteroidGame(seed=5, difficulty="medium")
+    obs = build_observation(game.get_state(), game.s)
+    pruned = prune(obs, "min_approach", 3)
+    x = compact_slots(flatten(pruned)[None, :])[0]
+    K, ship = len(obs.mask), len(obs.ship)
+    ast = x[ship:ship + K * 8].reshape(K, 8)
+    mask = x[ship + K * 8:]
+    assert (mask[:3] == 1).all() and mask[3:].sum() == 0
+    visible = np.flatnonzero(pruned.mask)
+    assert np.allclose(ast[:3], pruned.ast[visible])      # same rocks, nearest-first order
+    assert np.allclose(x[:ship], flatten(pruned)[:ship])   # ship part untouched
+
+
+@pytest.mark.parametrize("kind", ["knn", "logreg"])
+def test_other_pilot_kinds_train_and_act(tmp_path, kind):
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db, seeds=(1, 2))
+    pilot = BCPilot(kind=kind, compact=True, n_neighbors=3, wall_inputs=True).fit(load_demos([str(db)]))
+    game = AsteroidGame(seed=9, difficulty="easy")
+    pilot.reset()
+    assert pilot.act(prune(build_observation(game.get_state(), game.s), "closest_now", 3)) in ACTIONS
+    with pytest.raises(ValueError):
+        BCPilot(kind="tree")
+
+
+def test_nearest_neighbors_matches_sklearn():
+    from sklearn.neighbors import KNeighborsClassifier
+    from game.pilot import NearestNeighbors
+    rng = np.random.default_rng(0)
+    X, y, Q = rng.normal(size=(500, 12)), rng.integers(0, 6, 500), rng.normal(size=(20, 12))
+    ours = NearestNeighbors(7).fit(X, y).predict_proba(Q)
+    theirs = KNeighborsClassifier(7).fit(X, y).predict_proba(Q)
+    assert np.allclose(ours, theirs)

@@ -1,0 +1,5 @@
+rule,k,train_seed,n,wins,hits_total,hit_free_wins,out_of_bounds,timeout,train_examples,seconds
+all,0,0,100,36,210,1,64,0,80584,667.6
+min_approach,5,0,100,39,231,3,53,8,80584,275.8
+focus,5,0,100,36,222,0,59,5,80584,304.4
+random,5,0,100,76,364,3,7,17,80584,323.6

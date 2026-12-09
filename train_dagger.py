@@ -12,7 +12,8 @@ Each round:
 1. Training data = base demos (easy wins with at most DAGGER_BASE_MAX_HITS hits, the
    best data from our tests) + EVERY correction tick recorded so far with play_dagger.py
    (only the ticks where you held a key; see game/demos.py, dagger="include").
-   Round 0 uses no corrections.
+   Round 0 uses no corrections. --weight W counts every correction tick W times
+   (default DAGGER_CORRECTION_WEIGHT): corrections are rare but the most informative ticks.
 2. Train DAGGER_EVAL_PILOTS pilots (training seeds 0, 1, 2; same setup as before: sees all
    20 asteroids, mirrored data, wall inputs). Seed 0 is saved as models/dagger_round<N>.pkl:
    that is the one you fly and correct next.
@@ -37,7 +38,7 @@ import numpy as np
 
 import config
 
-FIELDS = ("round", "train_seed", "base_ticks", "dagger_ticks", "dagger_runs", "n", "top",
+FIELDS = ("round", "weight", "train_seed", "base_ticks", "dagger_ticks", "dagger_runs", "n", "top",
           "wall", "timeout", "hits", "hit_free", "score")
 
 
@@ -69,16 +70,17 @@ def load_round_data(base_max_hits, use_dagger, files=None):
     return both, len(corr.y), len(corr.run_info)
 
 
-def train_and_score(rnd, seed, seeds, base_max_hits, hit_penalty, out_model, files=None):
+def train_and_score(rnd, seed, seeds, base_max_hits, hit_penalty, out_model, files=None,
+                    weight=1.0):
     from evaluate import run_episode
     from game.demos import with_mirrored
     from game.pilot import BCPilot
     data, dagger_ticks, dagger_runs = load_round_data(base_max_hits, rnd > 0, files)
-    pilot = BCPilot(seed=seed, wall_inputs=True).fit(with_mirrored(data))
+    pilot = BCPilot(seed=seed, wall_inputs=True, correction_weight=weight).fit(with_mirrored(data))
     if seed == 0:
         pilot.save(out_model)
     runs = [run_episode(pilot, s, "easy") for s in seeds]
-    row = dict(round=rnd, train_seed=seed, base_ticks=len(data.y) - dagger_ticks,
+    row = dict(round=rnd, weight=weight, train_seed=seed, base_ticks=len(data.y) - dagger_ticks,
                dagger_ticks=dagger_ticks, dagger_runs=dagger_runs)
     row.update(score_runs(runs, hit_penalty))
     return row
@@ -88,19 +90,22 @@ def read_rows(path):
     if not os.path.exists(path):
         return []
     with open(path, newline="") as f:
-        return [{k: (float(v) if k == "score" else int(v)) for k, v in r.items()}
+        rows = [{k: (float(v) if k in ("score", "weight") else int(v)) for k, v in r.items()}
                 for r in csv.DictReader(f)]
+    for r in rows:
+        r.setdefault("weight", 1.0)          # files from before the weight column
+    return rows
 
 
 def report(rows):
-    print(f"\n{'round':>5s} {'corrections':>12s} {'score':>7s} {'(pilots)':>18s} {'top':>5s} "
-          f"{'wall':>5s} {'tmout':>5s} {'hits/run':>8s} {'hit-free':>8s}")
-    for rnd in sorted({r["round"] for r in rows}):
-        rs = [r for r in rows if r["round"] == rnd]
+    print(f"\n{'round':>5s} {'weight':>6s} {'corrections':>12s} {'score':>7s} {'(pilots)':>18s} "
+          f"{'top':>5s} {'wall':>5s} {'tmout':>5s} {'hits/run':>8s} {'hit-free':>8s}")
+    for rnd, wt in sorted({(r["round"], r["weight"]) for r in rows}):
+        rs = [r for r in rows if r["round"] == rnd and r["weight"] == wt]
         n = sum(r["n"] for r in rs)
         per = "/".join(f"{r['score']:.0f}" for r in sorted(rs, key=lambda r: r["train_seed"]))
         corr = f"{rs[0]['dagger_ticks']} ticks"
-        print(f"{rnd:5d} {corr:>12s} {np.mean([r['score'] for r in rs]):7.0f} {per:>18s} "
+        print(f"{rnd:5d} {wt:5g}x {corr:>12s} {np.mean([r['score'] for r in rs]):7.0f} {per:>18s} "
               f"{sum(r['top'] for r in rs) / n:5.0%} {sum(r['wall'] for r in rs) / n:5.0%} "
               f"{sum(r['timeout'] for r in rs) / n:5.0%} {sum(r['hits'] for r in rs) / n:8.2f} "
               f"{sum(r['hit_free'] for r in rs) / n:8.1%}")
@@ -112,6 +117,8 @@ def main(argv=None):
     ap.add_argument("--n", type=int, help="fly only the first n validation fields")
     ap.add_argument("--pilots", type=int, default=config.DAGGER_EVAL_PILOTS)
     ap.add_argument("--out", default="results/dagger_rounds.csv")
+    ap.add_argument("--weight", type=float, default=config.DAGGER_CORRECTION_WEIGHT,
+                    help="count each correction tick this many times in training")
     ap.add_argument("--report", action="store_true", help="only print the table")
     args = ap.parse_args(argv)
     if args.report:
@@ -121,23 +128,25 @@ def main(argv=None):
         ap.error("give --round N (or --report)")
 
     seeds = list(config.VALIDATION_SEEDS)[: args.n] if args.n else list(config.VALIDATION_SEEDS)
-    model = f"models/dagger_round{args.round}.pkl"
+    tag = "" if args.weight == config.DAGGER_CORRECTION_WEIGHT else f"_w{args.weight:g}"
+    model = f"models/dagger_round{args.round}{tag}.pkl"
     t0 = time.time()
-    jobs = [(args.round, s, seeds, config.DAGGER_BASE_MAX_HITS, config.DAGGER_HIT_PENALTY, model)
-            for s in range(args.pilots)]
+    jobs = [(args.round, s, seeds, config.DAGGER_BASE_MAX_HITS, config.DAGGER_HIT_PENALTY, model,
+             None, args.weight) for s in range(args.pilots)]
     if args.pilots == 1:
         rows = [train_and_score(*jobs[0])]
     else:
         with ProcessPoolExecutor(max_workers=args.pilots) as pool:
             rows = list(pool.map(train_and_score, *zip(*jobs)))
-    old = [r for r in read_rows(args.out) if r["round"] != args.round]   # rerun replaces
+    old = [r for r in read_rows(args.out)                                 # rerun replaces
+           if (r["round"], r["weight"]) != (args.round, args.weight)]
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
         for r in old + rows:
             w.writerow({k: r[k] for k in FIELDS})
-    print(f"Round {args.round}: {rows[0]['dagger_ticks']} correction ticks from "
+    print(f"Round {args.round} (weight {args.weight:g}x): {rows[0]['dagger_ticks']} correction ticks from "
           f"{rows[0]['dagger_runs']} runs; saved {model} ({time.time() - t0:.0f} s)")
     report(read_rows(args.out))
     print(f"\nNext: python play_dagger.py --player <you> --pilot {model}")

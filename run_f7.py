@@ -14,6 +14,7 @@ For every (rule, k) and every training seed:
     python run_f7.py --rules all focus --ks 3 --train-seeds 1 --n 20    # quick check
     python run_f7.py --report              # only print the table from the results file
     python run_f7.py --max-hits 1 --out results/f7_sweep_clean.csv   # clean demos only
+    python run_f7.py --kind knn --compact --rules all focus --ks 5 --train-seeds 1         --max-hits 1 --out results/f7_knn.csv      # nearest-neighbor pilot (side experiment)
 
 Results go to results/f7_sweep.csv, one row per pilot, written as each one finishes.
 Rerunning skips pilots already in the file, so an interrupted sweep picks up where it
@@ -52,7 +53,8 @@ def settings_list(rules, ks):
     return out
 
 
-def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None, max_hits=None):
+def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None, max_hits=None,
+            kind="mlp", compact=False):
     """Train one pruned pilot and fly it. Returns a result row (dict)."""
     from evaluate import prune, run_episode
     from game.demos import load_demos, with_mirrored
@@ -68,7 +70,8 @@ def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None,
     data = load_demos(demo_files, difficulty=difficulty, max_hits=max_hits,
                       prune=lambda obs: prune(obs, rule, kk, train_rng, focus_model))
     data = with_mirrored(data)
-    pilot = BCPilot(seed=train_seed, wall_inputs=True).fit(data)
+    pilot = BCPilot(seed=train_seed, wall_inputs=True, kind=kind, compact=compact,
+                    n_neighbors=config.PILOT_KNN_NEIGHBORS).fit(data)
 
     fly_rng = np.random.default_rng(2000 + train_seed)
     runs = [run_episode(pilot, s, difficulty, rule, kk, fly_rng, focus_model) for s in seeds]
@@ -138,6 +141,11 @@ def main(argv=None):
     ap.add_argument("--difficulty", default="easy")
     ap.add_argument("--max-hits", type=int, default=None,
                     help="train only on demo runs with at most this many hits (1 = clean demos)")
+    ap.add_argument("--kind", default="mlp", choices=("mlp", "knn", "logreg"),
+                    help="pilot function: neural net (default), nearest neighbors, or "
+                         "logistic regression (use a separate --out per kind)")
+    ap.add_argument("--compact", action="store_true",
+                    help="move visible asteroids to the first slots (for knn after pruning)")
     ap.add_argument("--focus-model", default="models/focus.pkl")
     ap.add_argument("--out", default="results/f7_sweep.csv")
     ap.add_argument("--jobs", type=int, default=1, help="CPU cores to use")
@@ -169,11 +177,11 @@ def main(argv=None):
     if args.jobs <= 1:
         for i, (rule, k, s) in enumerate(jobs, 1):
             finished(run_one(rule, k, s, seeds, args.difficulty, args.focus_model,
-                             max_hits=args.max_hits), i)
+                             max_hits=args.max_hits, kind=args.kind, compact=args.compact), i)
     else:
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
             futs = [pool.submit(run_one, rule, k, s, seeds, args.difficulty, args.focus_model,
-                                max_hits=args.max_hits)
+                                max_hits=args.max_hits, kind=args.kind, compact=args.compact)
                     for rule, k, s in jobs]
             for i, fut in enumerate(as_completed(futs), 1):
                 finished(fut.result(), i)

@@ -75,7 +75,12 @@ Pilot
   training; HG-DAgger chosen instead, see P8)
 - P8: HG-DAgger, a human takes over a flying pilot and the corrections retrain it — P4
   (built Dec 8: `play_dagger.py`, `train_dagger.py`, `load_demos(dagger=...)`; walkthrough
-  in `docs/hg_dagger.md`. Round 0 score −695, hit-free 5.7%; correction rounds pending)
+  in `docs/hg_dagger.md`. Dec 9, Levi: score round 0 −695 → round 1 −600 → round 2 −488
+  (walls 16% → 8%, hits flat); counting corrections 3× (`DAGGER_CORRECTION_WEIGHT`) → −260,
+  hits 2.7 → 2.2; round 3 (3×, 6,898 correction ticks) −237, walls 6%: leveled off, so
+  rounds stop here. Equal-ticks control (`dagger_control.py`, ~6,900 ordinary demo ticks at
+  3×) −738, no better than round 0: the gain is from the corrections, not more data.
+  ESC-abandoned dagger runs are dropped from training)
 
 Focus
 - F1: observation contract: function signature, array shapes, docstring, shape-correct stub.
@@ -108,6 +113,10 @@ Focus
   repeat what d_min already says. Rerun with more marks. Full write-up with every table:
   `docs/focus_experiments.md`)
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
+  (Dec 9, 10 pilots, clean demos, k = 5, validation: all −772 ± 59; focus −1023 best of the
+  pruning rules but within noise of min_approach −1112 / closest_now −1118 / random −1157.
+  Side experiment: nearest-neighbor pilot 36% success, logistic regression 0%; the neural net
+  stays. Details: docs/focus_experiments.md, last two sections)
 
 Final: X: comparison runs for the paper — P4, P5, F7
 
@@ -187,6 +196,8 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   flies, hold a key to take over; runs saved with notes "dagger", only human ticks (saved
   keys) are training data. `train_dagger.py --round N` retrains on base demos + all
   corrections and scores 3 pilots (results/dagger_rounds.csv). See `docs/hg_dagger.md`.
+  `dagger_control.py --ticks N`: same training with N ordinary demo ticks instead of
+  corrections (the "is it just more data?" control, results/dagger_control.csv).
 - `run_f7.py`: F7 sweep, trains and flies a pilot per (pruning rule, k, training seed),
   results/f7_sweep.csv, `--report` for the table. `config.MAIN_K = 5` is the main k.
 - `mark.py --marker <you> --player <whose demos> --episode N`: freeze-frame marking. Pause,
@@ -206,7 +217,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (115 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (123 tests at last count). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants

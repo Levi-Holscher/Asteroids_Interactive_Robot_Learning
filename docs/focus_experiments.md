@@ -124,3 +124,52 @@ Next: ~20 more shared frames from a different run and a third person.
   miss distance d_min.
 - Ranking rules differ most at k = 1–3, so that is where pruning should change how well
   the pilot flies (task F7).
+
+## Pruned pilots with 10 pilots each (F7, Dec 9)
+
+`python run_f7.py --rules all focus min_approach closest_now random --ks 5 --train-seeds 10
+--max-hits 1 --jobs 10 --out results/f7_clean_10p.csv`. Neural-net pilot, clean demos (easy wins
+with ≤ 1 hit), 10 training seeds × 100 validation fields, focus model retrained on 103 frames.
+Score = +1000 top, −1000 wall, −500 per hit. "±" = 95% interval over the 10 pilots.
+
+| What the pilot sees | Score | Reach top | Hits/run | Walls / timeouts (of 1000) |
+|---|---|---|---|---|
+| all asteroids | **−772 ± 59** | 80% | **2.76** | 191 / 8 |
+| focus top-5 | −1023 ± 114 | 80% | 3.50 | 76 / 120 |
+| min_approach top-5 | −1112 ± 117 | 75% | 3.57 | 74 / 178 |
+| closest_now top-5 | −1118 ± 128 | 71% | 3.51 | 73 / 218 |
+| random top-5 | −1157 ± 170 | 86% | 3.99 | 17 / 126 |
+
+- Seeing everything is clearly best (fewest hits). Every pruned pilot takes ~0.7-1.2 more
+  hits per run.
+- Focus is the best of the pruning rules on score, but not significantly: paired by training
+  seed, focus − min_approach = +89 ± 138, focus − closest_now = +96 ± 165, focus − random =
+  +134 ± 189; focus wins in 6 of 10 seeds against each.
+- Random top-5 reaches the top most often and crashes into walls least, but takes the most
+  hits: with random rocks visible, the pilot leans on the ship-state inputs (walls, velocity).
+
+## Side experiment: what kind of function should the pilot be? (Dec 9)
+
+Same setup, `run_f7.py --kind knn|logreg --compact` (one pilot each, no training randomness),
+visible asteroids moved to the first slots (`compact_slots`) so "slot 1" always means the
+first visible rock.
+
+| What the pilot sees | Neural net (10 pilots) | Nearest neighbors, k = 10 | Logistic regression |
+|---|---|---|---|
+| all asteroids | 80% top, 2.76 hits | 36% top, 2.10 hits, 64 walls | 0% top (83 timeouts) |
+| focus top-5 | 80%, 3.50 | 36%, 2.22, 59 walls | 0% |
+| min_approach top-5 | 75%, 3.57 | 39%, 2.31, 53 walls | 0% |
+| random top-5 | 86%, 3.99 | **76%**, 3.64, 7 walls | 0% |
+
+- A linear model can't fly at all: it never reaches the top, just drifts until the time
+  limit. Flying needs "and" rules (thrust if pointing up AND not drifting at a wall), which
+  need a hidden layer.
+- Nearest neighbors flies, badly (36%), and crashes into walls. Pruning to the focus top-5
+  did NOT help it, against our guess. The telling result is random top-5 doing best (76%):
+  when the visible rocks are random, rock numbers stop dominating the "most similar moment"
+  distance and the ship-state numbers (walls, velocity) decide the match. So for nearest
+  neighbors the problem is not too many rocks but rocks outweighing the ship's own state.
+- The neural net is the right pilot; the other two are a sentence each in the paper.
+- Code: `BCPilot(kind="knn"|"logreg", compact=True)`, `game/pilot.py` `NearestNeighbors`
+  (plain-numpy, ~2 ms per tick; scikit-learn's was ~90 ms). Results:
+  `results/f7_knn.csv`, `results/f7_logreg.csv`.

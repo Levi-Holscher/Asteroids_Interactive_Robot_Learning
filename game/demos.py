@@ -71,7 +71,8 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
                 "exclude" (default), "include", or "only". From these runs ONLY the ticks
                 where the human held a key are used (the pilot's own ticks are not human
                 demonstrations). outcomes / max_hits don't apply to them: a correction is
-                useful even if the run went badly later.
+                useful even if the run went badly later. Runs abandoned with ESC
+                (outcome "quit") are dropped: that is how a player throws a run away.
     """
     if random_starts not in ("include", "exclude", "only"):
         raise ValueError("random_starts must be 'include', 'exclude' or 'only'")
@@ -92,6 +93,8 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
             if (dagger == "exclude" and is_dagger) or (dagger == "only" and not is_dagger):
                 continue
             if difficulty is not None and diff != difficulty:
+                continue
+            if is_dagger and outcome == "quit":    # ESC = "throw this run away"
                 continue
             if not is_dagger:
                 if outcome not in outcomes:

@@ -34,9 +34,9 @@ def record_autopilot_runs(path, seeds=(1, 2, 3)):
     rec.close()
 
 
-def record_dagger_run(path, human_ticks, n_ticks=30, seed=4):
+def record_dagger_run(path, human_ticks, n_ticks=30, seed=4, outcome="timeout"):
     """A 'dagger' run: the human holds thrust on `human_ticks`, a bot flies the rest.
-    It ends as a timeout-like abandoned run (not a win) on purpose."""
+    It ends as a timeout (not a win) on purpose: corrections count even in lost runs."""
     rec = Recorder(str(path))
     game = AsteroidGame(seed=seed, difficulty="easy")
     rec.start_episode(game, "levi", GAME_VERSION, notes=DAGGER_NOTE)
@@ -48,7 +48,7 @@ def record_dagger_run(path, human_ticks, n_ticks=30, seed=4):
         rec.log_step(game.get_state(), a, keys)
         game.step(a)
     rec.log_step(game.get_state(), None)
-    rec.end_episode(game, "quit")
+    rec.end_episode(game, outcome)
     rec.close()
 
 
@@ -82,6 +82,14 @@ def test_loader_uses_only_human_ticks_of_dagger_runs(tmp_path):
         load_demos([str(db)], dagger="sometimes")
 
 
+def test_loader_drops_abandoned_dagger_runs(tmp_path):
+    db = tmp_path / "demos_levi.sqlite"
+    record_dagger_run(db, {1, 2, 3}, outcome="quit")       # ESC: thrown away
+    record_dagger_run(db, {5, 6})                           # kept
+    corr = load_demos([str(db)], dagger="only")
+    assert len(corr.run_info) == 1 and len(corr.y) == 2
+
+
 def test_dagger_app_records_pilot_and_human_ticks(tmp_path):
     pytest.importorskip("pygame")
     from play_dagger import DaggerApp
@@ -108,7 +116,7 @@ def test_dagger_app_records_pilot_and_human_ticks(tmp_path):
             app.thrust_tap = True                          # simulate the human tapping SPACE
         app.tick()
         assert app.control == ("human" if t in (3, 4) else "pilot")
-    app.end_run("quit")
+    app.end_run("timeout")                                  # ("quit" = thrown away)
     app.recorder.close()
 
     corr = load_demos([Args.db], dagger="only")
@@ -130,9 +138,44 @@ def test_train_dagger_round_with_corrections(tmp_path):
     assert not os.path.exists(model + "x")                 # only seed 0 is saved
 
 
+def test_correction_weight_pulls_pilot_toward_corrections(tmp_path):
+    db = tmp_path / "demos_levi.sqlite"
+    record_autopilot_runs(db)
+    record_dagger_run(db, set(range(5, 25)))               # 20 ticks of "left + thrust"
+    data, n_corr, _ = train_dagger.load_round_data(1, True, files=[str(db)])
+    assert n_corr == 20
+    corr = data._replace(X=data.X[-n_corr:], prev=data.prev[-n_corr:])
+    taken = data.y[-1]                                     # the action the human held
+
+    def p_taken(weight):
+        pilot = BCPilot(seed=0, correction_weight=weight).fit(data)
+        return pilot.action_probs(corr.X, corr.prev)[:, taken].mean()
+
+    assert p_taken(20.0) > p_taken(1.0)
+
+
+def test_read_rows_without_weight_column(tmp_path):
+    path = tmp_path / "old.csv"
+    path.write_text("round,train_seed,base_ticks,dagger_ticks,dagger_runs,n,top,wall,timeout,"
+                    "hits,hit_free,score\n0,0,10,0,0,100,81,19,0,251,8,-635.0\n")
+    rows = train_dagger.read_rows(str(path))
+    assert rows[0]["weight"] == 1.0
+    train_dagger.report(rows)                              # prints without crashing
+
+
 def test_score_runs():
     runs = [dict(outcome="win", hits=0), dict(outcome="win", hits=2),
             dict(outcome="out_of_bounds", hits=1), dict(outcome="timeout", hits=0)]
     s = train_dagger.score_runs(runs, -500)
     assert (s["top"], s["wall"], s["timeout"], s["hits"], s["hit_free"]) == (2, 1, 1, 3, 1)
     assert s["score"] == pytest.approx((2000 - 1000 - 1500) / 4)
+
+
+def test_control_select_runs_renumbers(tmp_path):
+    import dagger_control
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db, seeds=(1, 2, 3))
+    data = load_demos([str(db)], outcomes=("win", "out_of_bounds", "timeout"))
+    sub = dagger_control.select_runs(data, np.array([True, False, True]))
+    assert len(sub.run_info) == 2 and set(sub.runs.tolist()) == {0, 1}
+    assert len(sub.y) == data.run_info[0]["ticks"] + data.run_info[2]["ticks"]
