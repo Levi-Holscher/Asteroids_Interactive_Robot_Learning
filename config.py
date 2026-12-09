@@ -143,6 +143,12 @@ OBS_MAX_ASTEROIDS = 20       # K: asteroid slots, nearest first; extra asteroids
 OBS_HORIZON = 2.5            # seconds of look-ahead for time of closest approach / miss distance
 
 # ----------------------------------------------------------------------------
+# Focus model (game/focus.py, train_focus.py)
+# ----------------------------------------------------------------------------
+FOCUS_C = 1.0                # logistic regression strength; smaller = simpler, less overfitting
+FOCUS_FOLDS = 5              # held-out check: runs split into this many groups
+
+# ----------------------------------------------------------------------------
 # Display
 # ----------------------------------------------------------------------------
 PIXELS_PER_UNIT = 210        # window size = (FIELD + 2*margin) * this (lower it if the window is too tall)

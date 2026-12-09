@@ -49,6 +49,8 @@ Data & humans
   (Muktaka 126 easy, Levi 16 medium/hard); 10 marked frames. Record on easy. Recovery demos:
   `play.py --random-start` starts near a wall; tagged notes='random_start')
 - D8: ~30 frames marked by 2+ people to measure human agreement — D5
+  (10 so far, Dec 8: Levi re-marked Muktaka's 10 frames in run 2. Same rocks 4/10, at least
+  one in common 7/10. Details in `docs/focus_experiments.md`. Still want ~20 from another run)
 
 Pilot
 - P1: Gym environment wrapper (reset(seed), step(action) → observation, reward, done) — F1
@@ -87,7 +89,20 @@ Focus
   d_min over the look-ahead (was called "soonest"; it is not soonest-to-hit: among rocks on
   a collision course it prefers the most head-on one, not the earliest)
 - F5: focus model (logistic regression first) — F2, F3 (later: D7)
+  (done Dec 8, trained on real marks, so F3 fake marks were skipped: `game/focus.py`,
+  `train_focus.py`. Inputs: 8 asteroid values + ship vx, vy + 1/(1+rank) by closest_now and
+  by min_approach. Biggest weights: dy (rocks above the ship), gap, d_min)
 - F6: agreement of focus model with held-out human marks — F5, D7
+  (first pass Dec 8: 93 frames / 9 runs, 5 folds split by run. Headline = share of frames
+  where ALL marked rocks are in the rule's top k, k = 1/2/3/5/10: focus .51/.75/.84/.97/1.00,
+  min_approach .50/.71/.82/.93/.99, closest_now .34/.49/.65/.81/.97, random ~.05-.45.
+  Focus vs min_approach gap is within noise at this data size; learning curve flat. Also
+  tried "inflated ship" rules (rocks passing within 0.01-0.15 wu ranked by soonest t*), alone
+  and as model inputs, plus per-margin impact inputs (hits_m flag + t_hit_m time to first
+  come within m; tried m = 0.01/0.03/0.07 and 0.05/0.15/0.30, the larger set covering 98 of
+  113 marked rocks): no better than the 12-input model, so not kept. The impact inputs
+  repeat what d_min already says. Rerun with more marks. Full write-up with every table:
+  `docs/focus_experiments.md`)
 - F7: focus model plugged into the pruner, sweep k = 1, 2, 3, 5 — F4, F5
 
 Final: X: comparison runs for the paper — P4, P5, F7
@@ -169,6 +184,10 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   asteroid = 0); unsaved clicks are dropped when you change tick. Logic lives in
   `MarkSession` (no pygame, tested). Storage: `game/marks.py` (`MarkStore`,
   `marks_db_path()`, `find_marks_dbs()`, `load_marks()`), one file per marker.
+- `train_focus.py`: trains the focus model on all marks files, prints held-out agreement
+  (focus / min_approach / closest_now / random, top-k precision and recall), a learning curve and the
+  weights, saves `models/focus.pkl`. Code in `game/focus.py`: `FocusModel`, `focus_inputs()`,
+  `rank_slots(obs, rule, model)` (best-first slot order, for F7 pruning), `load_mark_frames()`.
 - Second game **Dodge Run**: `dodge_config.py`, `game/dodge.py` (`DodgeGame`, 3 actions,
   same `Action` type: turn +1 = slide left), `play_dodge.py`, DB `data/dodge_demos.sqlite`.
   Score = hits only; movement is tracked but not scored.
@@ -177,7 +196,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (97 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (107 tests at last count). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants
