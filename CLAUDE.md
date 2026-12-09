@@ -196,7 +196,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (106 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (110 tests at last count). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants
