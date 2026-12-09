@@ -151,6 +151,7 @@ FOCUS_FOLDS = 5              # held-out check: runs split into this many groups
 # ----------------------------------------------------------------------------
 # F7 sweep (run_f7.py): pilots that see only k asteroids picked by a rule
 # ----------------------------------------------------------------------------
+SCORE_HIT_PENALTY = -500     # run score: +1000 reach the top, -1000 wall, 0 timeout, this per hit
 F7_KS = (1, 2, 3, 5, 10)     # asteroids kept visible
 MAIN_K = 5                   # the main pruning level for comparisons and reports
 F7_TRAIN_SEEDS = 3           # pilots per setting (pilots differ a lot by training seed)

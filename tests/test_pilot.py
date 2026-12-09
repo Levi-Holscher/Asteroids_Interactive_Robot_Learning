@@ -111,7 +111,7 @@ def test_run_f7_tiny_sweep(tmp_path, monkeypatch, capsys):
     db = tmp_path / "demos_bot.sqlite"
     record_autopilot_runs(db)
     real_run_one = run_f7.run_one
-    monkeypatch.setattr(run_f7, "run_one", lambda *a: real_run_one(*a, demo_files=[str(db)]))
+    monkeypatch.setattr(run_f7, "run_one", lambda *a, **kw: real_run_one(*a, demo_files=[str(db)], **kw))
     out = str(tmp_path / "f7.csv")
     args = ["--rules", "all", "closest_now", "random", "--ks", "1", "--train-seeds", "1",
             "--n", "2", "--out", out]
