@@ -151,6 +151,7 @@ FOCUS_FOLDS = 5              # held-out check: runs split into this many groups
 # ----------------------------------------------------------------------------
 # F7 sweep (run_f7.py): pilots that see only k asteroids picked by a rule
 # ----------------------------------------------------------------------------
+SCORE_HIT_PENALTY = -500     # run score: +1000 reach the top, -1000 wall, 0 timeout, this per hit
 F7_KS = (1, 2, 3, 5, 10)     # asteroids kept visible
 MAIN_K = 5                   # the main pruning level for comparisons and reports
 
@@ -171,6 +172,7 @@ HUD_WIDTH = 260              # px panel on the right
 SHOW_ASTEROID_IDS = False
 SHOW_VELOCITY_VECTOR = True
 MARK_CLICK_PAD_PX = 6        # mark.py: a click this many pixels outside an asteroid still hits it
+MARK_AUTO_ADVANCE_S = 1.0    # mark.py: after ENTER saves a frame, jump this many seconds ahead (0 = stay)
 
 # ----------------------------------------------------------------------------
 # Recording

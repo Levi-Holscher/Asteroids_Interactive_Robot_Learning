@@ -13,6 +13,7 @@ For every (rule, k) and every training seed:
     python run_f7.py --jobs 4              # use 4 CPU cores
     python run_f7.py --rules all focus --ks 3 --train-seeds 1 --n 20    # quick check
     python run_f7.py --report              # only print the table from the results file
+    python run_f7.py --max-hits 1 --out results/f7_sweep_clean.csv   # clean demos only
 
 Results go to results/f7_sweep.csv, one row per pilot, written as each one finishes.
 Rerunning skips pilots already in the file, so an interrupted sweep picks up where it
@@ -51,7 +52,7 @@ def settings_list(rules, ks):
     return out
 
 
-def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None):
+def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None, max_hits=None):
     """Train one pruned pilot and fly it. Returns a result row (dict)."""
     from evaluate import prune, run_episode
     from game.demos import load_demos, with_mirrored
@@ -64,7 +65,7 @@ def run_one(rule, k, train_seed, seeds, difficulty, focus_path, demo_files=None)
         focus_model = FocusModel.load(focus_path)
     kk = None if rule == "all" else k
     train_rng = np.random.default_rng(1000 + train_seed)        # only used by "random"
-    data = load_demos(demo_files, difficulty=difficulty,
+    data = load_demos(demo_files, difficulty=difficulty, max_hits=max_hits,
                       prune=lambda obs: prune(obs, rule, kk, train_rng, focus_model))
     data = with_mirrored(data)
     pilot = BCPilot(seed=train_seed, wall_inputs=True).fit(data)
@@ -106,7 +107,7 @@ def report(rows):
         groups.setdefault((r["rule"], r["k"]), []).append(r)
     order = {rule: i for i, rule in enumerate(RULES)}
     print(f"\n{'rule':13s} {'k':>3s}  {'success [95%]':18s} {'hits/run':>8s} "
-          f"{'hit-free':>8s}  {'out/timeout':>11s}  pilots")
+          f"{'hit-free':>8s} {'score':>6s}  {'out/timeout':>11s}  pilots")
     last_k = None
     for (rule, k), rs in sorted(groups.items(), key=lambda kv: (kv[0][1], order.get(kv[0][0], 99))):
         if k != last_k and last_k is not None:
@@ -119,10 +120,12 @@ def report(rows):
         clean = sum(r["hit_free_wins"] for r in rs) / n
         oob = sum(r["out_of_bounds"] for r in rs)
         to = sum(r["timeout"] for r in rs)
+        score = (1000 * sum(r["wins"] for r in rs) - 1000 * oob
+                 + config.SCORE_HIT_PENALTY * sum(r["hits_total"] for r in rs)) / n
         each = " ".join(f"{r['wins'] / r['n']:.0%}" for r in sorted(rs, key=lambda r: r["train_seed"]))
         kk = "-" if rule == "all" else str(k)
         print(f"{rule:13s} {kk:>3s}  {p:5.1%} [{max(0, p - half):.0%}-{min(1, p + half):.0%}]"
-              f"{'':4s} {hits:8.2f} {clean:8.1%}  {oob:5d}/{to:<5d}  {each}")
+              f"{'':4s} {hits:8.2f} {clean:8.1%} {score:6.0f}  {oob:5d}/{to:<5d}  {each}")
 
 
 def main(argv=None):
@@ -133,6 +136,8 @@ def main(argv=None):
                     help="pilots per setting (different random training starts)")
     ap.add_argument("--n", type=int, default=None, help="fly only the first n validation fields")
     ap.add_argument("--difficulty", default="easy")
+    ap.add_argument("--max-hits", type=int, default=None,
+                    help="train only on demo runs with at most this many hits (1 = clean demos)")
     ap.add_argument("--focus-model", default="models/focus.pkl")
     ap.add_argument("--out", default="results/f7_sweep.csv")
     ap.add_argument("--jobs", type=int, default=1, help="CPU cores to use")
@@ -163,10 +168,12 @@ def main(argv=None):
 
     if args.jobs <= 1:
         for i, (rule, k, s) in enumerate(jobs, 1):
-            finished(run_one(rule, k, s, seeds, args.difficulty, args.focus_model), i)
+            finished(run_one(rule, k, s, seeds, args.difficulty, args.focus_model,
+                             max_hits=args.max_hits), i)
     else:
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-            futs = [pool.submit(run_one, rule, k, s, seeds, args.difficulty, args.focus_model)
+            futs = [pool.submit(run_one, rule, k, s, seeds, args.difficulty, args.focus_model,
+                                max_hits=args.max_hits)
                     for rule, k, s in jobs]
             for i, fut in enumerate(as_completed(futs), 1):
                 finished(fut.result(), i)
