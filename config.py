@@ -156,6 +156,7 @@ HUD_WIDTH = 260              # px panel on the right
 SHOW_ASTEROID_IDS = False
 SHOW_VELOCITY_VECTOR = True
 MARK_CLICK_PAD_PX = 6        # mark.py: a click this many pixels outside an asteroid still hits it
+MARK_AUTO_ADVANCE_S = 1.0    # mark.py: after ENTER saves a frame, jump this many seconds ahead (0 = stay)
 
 # ----------------------------------------------------------------------------
 # Recording
@@ -170,3 +171,16 @@ RECORD_BY_DEFAULT = True
 # 3 -> at most 0.0005 wu error (0.1 pixel, 1/60 of the ship radius); ~0.20 MB per 10 s run,
 # ~10x smaller than full precision. 2 would put errors at ~1 pixel; don't go below 3.
 RECORD_DECIMALS = 3
+
+# ----------------------------------------------------------------------------
+# Recovery demos: random start states (python play.py --random-start)
+# ----------------------------------------------------------------------------
+# The ship starts near a random wall (left, right or bottom), drifting toward it, facing a
+# random direction, so the whole recorded run is "getting out of trouble". These runs are
+# tagged notes='random_start' so training can include, exclude or compare them.
+# The asteroid field is unchanged (same seed = same asteroids); only the ship's start moves.
+RANDOM_START_WALL_GAP = (0.05, 0.25)    # start this far (wu) from the chosen wall
+RANDOM_START_TOWARD_WALL = (0.08, 0.25) # speed toward that wall (wu/s)
+RANDOM_START_SIDEWAYS = 0.15            # plus up to this much speed along the wall (wu/s)
+RANDOM_START_INVULN = 1.5               # seconds of invulnerability at the start (fair start)
+RANDOM_START_CLEARANCE = 0.12           # no live asteroid this close (wu, edge to edge)

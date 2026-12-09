@@ -8,3 +8,5 @@ venv/
 data/export/
 # Demo database: commit it only if the team wants to share demos through git.
 # data/demos.sqlite
+models/
+data/viz_runs.sqlite
