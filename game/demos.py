@@ -150,9 +150,23 @@ def split_by_run(data: DemoData, val_fraction=0.2, seed=0):
     n_val = max(1, int(round(n_runs * val_fraction))) if n_runs > 1 else 0
     val_runs = set(order[:n_val].tolist())
     is_val = np.array([r in val_runs for r in data.runs], dtype=bool)
-    pick = lambda m: data._replace(X=data.X[m], y=data.y[m], runs=data.runs[m],
-                                   prev=data.prev[m], ticks=data.ticks[m])
-    return pick(~is_val), pick(is_val)
+    return _select(data, ~is_val), _select(data, is_val)
+
+
+def take_runs(data: DemoData, n_runs: int, seed=0) -> DemoData:
+    """Keep only n_runs whole runs, picked at random (same seed = same runs), for
+    learning curves. run_info is kept whole, so run numbers still match it."""
+    present = np.unique(data.runs)
+    if n_runs >= len(present):
+        return data
+    keep = np.random.default_rng(seed).choice(present, n_runs, replace=False)
+    return _select(data, np.isin(data.runs, keep))
+
+
+def _select(data: DemoData, m) -> DemoData:
+    """The examples where boolean mask m is True."""
+    return data._replace(X=data.X[m], y=data.y[m], runs=data.runs[m],
+                         prev=data.prev[m], ticks=data.ticks[m])
 
 
 # ----------------------------------------------------------------------------

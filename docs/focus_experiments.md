@@ -173,3 +173,54 @@ first visible rock.
 - Code: `BCPilot(kind="knn"|"logreg", compact=True)`, `game/pilot.py` `NearestNeighbors`
   (plain-numpy, ~2 ms per tick; scikit-learn's was ~90 ms). Results:
   `results/f7_knn.csv`, `results/f7_logreg.csv`.
+
+## Learning curve: does focus learn faster? (Dec 9)
+
+The revised proposal claims focus helps the pilot "learn faster". Test: train on only 15, 30,
+60 or all clean demo runs (random runs per training seed, the same runs for every rule),
+k = 5, 10 pilots each, 100 validation fields. `run_f7.py --runs 15 30 60 0`,
+`results/f7_curve.csv`. Score = +1000 top, −1000 wall, −500 per hit.
+
+| Demo runs | all | focus | min_approach | closest_now | random |
+|---|---|---|---|---|---|
+| 15 | **−944** (38%, 1.42 hits) | −1062 (39%, 1.73) | −1132 (35%, 1.76) | −1200 (35%, 1.99) | −979 (67%, 2.71) |
+| 30 | **−938** (48%, 1.80) | −1062 (52%, 2.26) | −1061 (53%, 2.35) | −1134 (54%, 2.67) | −1040 (75%, 3.13) |
+| 60 | **−791** (64%, 2.17) | −1013 (74%, 3.08) | −1056 (71%, 3.07) | −1041 (73%, 3.25) | −1002 (89%, 3.70) |
+| all | **−772** (80%, 2.76) | −1023 (80%, 3.50) | −1112 (75%, 3.57) | −1118 (71%, 3.51) | −1157 (86%, 3.99) |
+
+(score, then success and hits per run)
+
+- **No, by score.** Seeing every asteroid has the best score at every data size. Focus does
+  not close the gap with less data.
+- **Success and hits pull in opposite directions.** With 30-60 runs the pruned pilots reach
+  the top more often than the sees-all pilot (focus 74% vs 64% at 60 runs), but take about one
+  more hit per run. Hiding rocks makes the pilot more willing to just fly up. Random top-5 is
+  the extreme: highest success at every size, most hits.
+- **Training time does not change.** 0.5 s (15 runs) to 3.8 s (all) per pilot, the same for
+  every rule: pruning hides rocks but the input vector keeps its size, so the net does the
+  same work. Training time is not a useful measure here.
+- The full-data row repeats the earlier 10-pilot sweep exactly (same seeds), as it should.
+- Context for the paper: the blind fly-straight autopilot gets 100% success with 2.1 hits on
+  easy (score about −50), better than every learned pilot on both counts. Easy fields are
+  sparse enough that flying straight up works; the learned pilots copy human steering and
+  pay for it in wall crashes. Report this honestly in the benchmark.
+
+## Side analysis: hits scored by impact speed (Dec 9)
+
+Does the autopilot only win because every hit costs the same? Rescore: damage per hit =
+c × (relative impact speed)², c = 1000 / MAX_SPEED² (a hit at full ship speed = −1000);
++1000 top, −1000 wall. Easy validation fields, one saved pilot each, `python impact_score.py`.
+
+| | Success | Hits/run | Impact speed | Old score | New score |
+|---|---|---|---|---|---|
+| Human (Muktaka, own fields) | 94% | 1.25 | 0.27 | +254 | **+286** |
+| Autopilot | 100% | 1.82 | 0.36 | +90 | −409 |
+| DAgger round 3 | 92% | 2.25 | 0.35 | −285 | −953 |
+| Round 0 | 81% | 2.51 | 0.31 | −635 | −957 |
+| Random actions | 0% | 0.42 | 0.37 | −1210 | −1348 |
+
+The order does not change: human > autopilot > learned pilots > random. The pilots are not
+hitting much more gently (rocks move too), and DAgger's faster flying makes its hits harder.
+Humans hit less often and more gently. Also checked: the autopilot still wins on medium
+(2.88 hits) and hard (3.77 hits, vs 5.78 for DAgger round 3 trained on easy); Levi's few
+hard runs (2.4 hits in 9.4 s) beat it.

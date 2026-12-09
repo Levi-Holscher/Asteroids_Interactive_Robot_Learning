@@ -5,7 +5,8 @@ import pytest
 
 import config
 from evaluate import AutopilotBaseline, prune, run_episode, summarize
-from game.demos import ACTION_INDEX, load_demos, mirror_demos, split_by_run, with_mirrored
+from game.demos import (ACTION_INDEX, load_demos, mirror_demos, split_by_run, take_runs,
+                        with_mirrored)
 from game.observation import build_observation, flat_size
 from game.pilot import BCPilot
 from game.recorder import Recorder
@@ -39,6 +40,20 @@ def test_loader_shapes_and_actions(tmp_path):
     train, val = split_by_run(d, val_fraction=0.34)
     assert set(train.runs.tolist()).isdisjoint(val.runs.tolist())   # split by whole runs
 
+
+
+def test_take_runs_keeps_whole_runs(tmp_path):
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db)
+    d = load_demos([str(db)], difficulty="easy")
+    two = take_runs(d, 2, seed=5)
+    kept = set(two.runs.tolist())
+    assert len(kept) == 2
+    for r in kept:                                   # every tick of a kept run is still there
+        assert (two.runs == r).sum() == (d.runs == r).sum()
+    assert set(take_runs(d, 2, seed=5).runs.tolist()) == kept     # same seed, same runs
+    assert take_runs(d, 99) is d                     # asking for more than exist = everything
+    assert len(with_mirrored(two).y) == 2 * len(two.y)          # still mirrors fine
 
 def test_mirror_twice_is_identity(tmp_path):
     db = tmp_path / "demos_bot.sqlite"
@@ -122,6 +137,15 @@ def test_run_f7_tiny_sweep(tmp_path, monkeypatch, capsys):
     assert run_f7.main(args) == 0               # rerun: everything already done, nothing added
     assert len(run_f7.read_rows(out)) == 3
     assert "closest_now" in capsys.readouterr().out
+    curve = str(tmp_path / "curve.csv")             # learning-curve mode: --runs
+    assert run_f7.main(["--rules", "all", "--train-seeds", "1", "--n", "1", "--runs", "1", "0",
+                        "--out", curve]) == 0
+    rows = run_f7.read_rows(curve)
+    assert sorted(r["runs"] for r in rows) == [0, 1]
+    small = [r for r in rows if r["runs"] == 1][0]
+    full = [r for r in rows if r["runs"] == 0][0]
+    assert small["train_examples"] < full["train_examples"]
+    assert small["train_seconds"] >= 0
 
 
 def test_prune_keeps_k_slots():
