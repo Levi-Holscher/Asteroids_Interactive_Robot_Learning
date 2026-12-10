@@ -50,7 +50,18 @@ CONDITIONS = {
     "closest_now_5":  ("closest_now", 5, False),
     "random_5":       ("random", 5, False),
     "dagger":         ("all", None, True),
+    # Added Dec 10, AFTER the main test run (results/final_test.csv), settings fixed before
+    # flying and nothing tuned: the DAgger training data (clean demos + corrections 3x),
+    # pruned to the top 5 by each rule. Corrections were collected while the pilot saw all
+    # asteroids, so this is "pruned pilots trained on the DAgger data", not DAgger per rule.
+    # Run:  python final_test.py --final --out results/final_test_dagger_pruned.csv
+    #         --conditions dagger_focus_5 dagger_min_approach_5 dagger_closest_now_5 dagger_random_5
+    "dagger_focus_5":        ("focus", 5, True),
+    "dagger_min_approach_5": ("min_approach", 5, True),
+    "dagger_closest_now_5":  ("closest_now", 5, True),
+    "dagger_random_5":       ("random", 5, True),
 }
+MAIN_CONDITIONS = ("sees_all", "focus_5", "min_approach_5", "closest_now_5", "random_5", "dagger")
 BASELINES = ("autopilot", "random_actions")
 DIFFICULTY = "easy"
 FIELDS = ("condition", "train_seed", "field_seed", "outcome", "hits", "time", "impact_speeds")
@@ -63,13 +74,14 @@ def train_pilot(condition, train_seed, focus_model, files=None):
     from game.pilot import BCPilot
     from train_dagger import load_round_data
     rule, k, dagger = CONDITIONS[condition]
+    rng = np.random.default_rng(1000 + train_seed)               # as run_f7 (only "random" uses it)
+    pruner = None if rule == "all" else (lambda obs: prune(obs, rule, k, rng, focus_model))
     if dagger:
-        data, _, _ = load_round_data(config.DAGGER_BASE_MAX_HITS, True, files)
+        data, _, _ = load_round_data(config.DAGGER_BASE_MAX_HITS, True, files, prune=pruner)
         weight = config.DAGGER_CORRECTION_WEIGHT
     else:
-        rng = np.random.default_rng(1000 + train_seed)           # as run_f7 (only "random" uses it)
         data = load_demos(files, difficulty=DIFFICULTY, max_hits=config.DAGGER_BASE_MAX_HITS,
-                          prune=lambda obs: prune(obs, rule, k, rng, focus_model))
+                          prune=pruner)
         weight = 1.0
     return BCPilot(seed=train_seed, wall_inputs=True, correction_weight=weight).fit(with_mirrored(data))
 
@@ -179,7 +191,7 @@ def main(argv=None):
     ap.add_argument("--pilots", type=int, default=10, help="pilots (training seeds) per condition")
     ap.add_argument("--n", type=int, help="fly only the first n fields (dry runs; not with --final)")
     ap.add_argument("--conditions", nargs="+", choices=list(CONDITIONS) + list(BASELINES),
-                    default=list(CONDITIONS) + list(BASELINES))
+                    default=list(MAIN_CONDITIONS) + list(BASELINES))
     ap.add_argument("--focus-model", default="models/focus.pkl")
     ap.add_argument("--out", help="results file (default results/final_test.csv with --final, "
                                   "else results/final_validation.csv)")

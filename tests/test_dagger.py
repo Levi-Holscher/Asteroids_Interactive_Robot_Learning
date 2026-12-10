@@ -154,6 +154,22 @@ def test_correction_weight_pulls_pilot_toward_corrections(tmp_path):
     assert p_taken(20.0) > p_taken(1.0)
 
 
+def test_round_data_pruned_keeps_corrections(tmp_path):
+    """final_test.py's pruned DAgger conditions: pruning applies to base demos AND
+    corrections, and changes no row counts."""
+    from evaluate import prune
+    db = tmp_path / "demos_levi.sqlite"
+    record_autopilot_runs(db)
+    record_dagger_run(db, set(range(5, 25)))
+    full, n_full, _ = train_dagger.load_round_data(1, True, files=[str(db)])
+    rng = np.random.default_rng(0)
+    pruned, n_pruned, _ = train_dagger.load_round_data(
+        1, True, files=[str(db)], prune=lambda obs: prune(obs, "closest_now", 2, rng))
+    assert n_pruned == n_full == 20
+    assert pruned.X.shape == full.X.shape
+    assert not np.array_equal(pruned.X[-n_pruned:], full.X[-n_full:])   # corrections pruned too
+
+
 def test_read_rows_without_weight_column(tmp_path):
     path = tmp_path / "old.csv"
     path.write_text("round,train_seed,base_ticks,dagger_ticks,dagger_runs,n,top,wall,timeout,"

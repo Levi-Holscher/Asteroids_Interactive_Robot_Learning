@@ -264,3 +264,44 @@ Takeaways (all match the validation results):
   beats "ignore the rocks and fly up". Under the impact-speed score the slow, cautious
   pruned pilots come out ahead of it (random top 5 −346, focus −463 vs autopilot −745):
   a side observation only, since that score was chosen after seeing results.
+
+### Added after the main test run: pruned DAgger pilots (Dec 10)
+
+Question: the behavior-cloning pilot barely dodges, so which rocks it sees hardly matters.
+Does the focus rule matter for a pilot that flies better? Settings were fixed before flying
+and nothing was tuned on these numbers: the DAgger training data (clean demos + every
+correction, corrections counted 3×), pruned to the top 5 by each rule, 10 pilots, the same
+100 TEST fields. Caveat: the corrections were collected while the pilot saw every rock, so
+this is "pruned pilots trained on the DAgger data", not a separate DAgger run per rule.
+
+    python final_test.py --final --out results/final_test_dagger_pruned.csv \
+        --conditions dagger_focus_5 dagger_min_approach_5 dagger_closest_now_5 dagger_random_5
+
+| Pilot | Success | Wall | Hits/run | Hit-free | Crossing time | Score | Impact score |
+|---|---|---|---|---|---|---|---|
+| DAgger, sees all (from above) | 94% | 6% | 2.44 | 6% | 18.1 s | −340 ± 40 | −703 |
+| **DAgger, focus top 5** | **98%** | 2% | 2.48 | 7% | 21.9 s | **−273 ± 49** | −361 |
+| DAgger, min approach top 5 | 98% | 2% | 2.67 | 7% | 24.1 s | −371 ± 73 | −347 |
+| DAgger, closest now top 5 | 96% | 3% | 2.72 | 5% | 22.8 s | −425 ± 68 | −662 |
+| DAgger, random top 5 | 99% | 1% | 3.20 | 4% | 27.4 s | −620 ± 104 | −254 |
+
+Paired by training seed, score difference ± 95% (same method as above):
+
+| Comparison | Difference | Pilots where focus is better |
+|---|---|---|
+| Focus − sees all (both DAgger) | +66 ± 41 | 9 / 10 |
+| Focus − min approach | +98 ± 68 | 8 / 10 |
+| Focus − closest now | +152 ± 75 | 8 / 10 |
+| Focus − random | +346 ± 96 | 10 / 10 |
+| DAgger focus − behavior-cloning focus | +800 ± 104 | 10 / 10 |
+
+Takeaways:
+- With the better pilot, the rule ordering matches how well each rule agrees with human
+  marks (focus > min approach > closest now > random), and focus beats every other rule.
+  All four intervals clear zero, but they are four comparisons on a condition added after
+  the main run, so report it as a follow-up result, not the pre-planned headline.
+- Pruning to the focus model's top 5 no longer costs anything: it scores slightly better
+  than seeing all 20 rocks (+66 ± 41) and loses fewer runs to walls (2% vs 6%).
+- Contrast with behavior cloning, where pruning cost ~330 points and the rules were within
+  noise: human-guided focus seems to pay off only once the pilot can act on what it sees.
+- Still below the autopilot's plain score (−55).

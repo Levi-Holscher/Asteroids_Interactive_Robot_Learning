@@ -53,12 +53,14 @@ def score_runs(runs, hit_penalty):
                 score=(1000 * top - 1000 * wall + hit_penalty * hits) / n)
 
 
-def load_round_data(base_max_hits, use_dagger, files=None):
+def load_round_data(base_max_hits, use_dagger, files=None, prune=None):
+    """Base demos (+ every correction if use_dagger). prune: optional obs -> obs applied to
+    every tick, as in load_demos (used by final_test.py's pruned DAgger conditions)."""
     from game.demos import load_demos
-    base = load_demos(files, difficulty="easy", max_hits=base_max_hits)
+    base = load_demos(files, difficulty="easy", max_hits=base_max_hits, prune=prune)
     if not use_dagger:
         return base, 0, 0
-    corr = load_demos(files, difficulty="easy", dagger="only")
+    corr = load_demos(files, difficulty="easy", dagger="only", prune=prune)
     if len(corr.y) == 0:
         return base, 0, 0
     offset = len(base.run_info)
