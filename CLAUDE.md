@@ -117,6 +117,7 @@ Focus
   pruning rules but within noise of min_approach −1112 / closest_now −1118 / random −1157.
   Side experiment: nearest-neighbor pilot 36% success, logistic regression 0%; the neural net
   stays. Learning curve (15/30/60/all runs): sees-all has the best score at every size; pruned pilots reach the top more often but take ~1 more hit; training time the same for every rule. Details: docs/focus_experiments.md, last three sections)
+  FINAL TEST (Dec 10, 100 test fields, final_test.py): sees all −745, focus −1073, min_approach −1196, closest_now −1106, random −1220, DAgger −340, autopilot −55. DAgger − sees all +406 ± 90 (10/10 seeds). Table: docs/focus_experiments.md, last section
 
 Final: X: comparison runs for the paper — P4, P5, F7
 

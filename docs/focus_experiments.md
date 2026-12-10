@@ -224,3 +224,43 @@ hitting much more gently (rocks move too), and DAgger's faster flying makes its 
 Humans hit less often and more gently. Also checked: the autopilot still wins on medium
 (2.88 hits) and hard (3.77 hits, vs 5.78 for DAgger round 3 trained on easy); Levi's few
 hard runs (2.4 hits in 9.4 s) beat it.
+
+## FINAL: test-field results (run once, Dec 9-10)
+
+`python final_test.py --final --jobs 6` → `results/final_test.csv` (one row per run).
+100 held-out TEST fields, easy, 10 pilots per learned condition, settings frozen as on
+validation (k = 5, clean demos, corrections counted 3×). Score = +1000 top, −1000 wall,
+−500 per hit; ± = 95% interval over the 10 pilots (baselines: over fields).
+Impact score = each hit costs 1000 × (impact speed / max ship speed)² (side analysis).
+
+| Pilot | Success | Wall | Hits/run | Hit-free | Crossing time | Score | Impact score |
+|---|---|---|---|---|---|---|---|
+| Sees all asteroids | 80% | 18% | 2.74 | 4% | 25.9 s | −745 ± 70 | −696 |
+| Focus, top 5 | 81% | 10% | 3.57 | 2% | 36.7 s | −1073 ± 115 | −463 |
+| Min approach, top 5 | 75% | 8% | 3.73 | 2% | 38.9 s | −1196 ± 132 | −504 |
+| Closest now, top 5 | 76% | 6% | 3.62 | 2% | 37.1 s | −1106 ± 150 | −590 |
+| Random, top 5 | 85% | 2% | 4.11 | 2% | 40.7 s | −1220 ± 170 | −346 |
+| **HG-DAgger (round 3)** | **94%** | 6% | **2.44** | 6% | 18.1 s | **−340 ± 40** | −703 |
+| Autopilot (ignores rocks) | 100% | 0% | 2.11 | 5% | 10.0 s | −55 ± 121 | −745 |
+| Random actions | 3% | 97% | 0.48 | 0% | 9.6 s | −1180 ± 78 | −1333 |
+
+Paired by training seed (same seed = same random start), score difference ± 95%:
+
+| Comparison | Difference | Pilots where the first is better |
+|---|---|---|
+| DAgger − sees all | **+406 ± 90** | 10 / 10 |
+| Sees all − focus | **+328 ± 131** | 9 / 10 |
+| Focus − min approach | +123 ± 100 | 8 / 10 |
+| Focus − closest now | +33 ± 104 | 6 / 10 |
+| Focus − random | +146 ± 140 | 7 / 10 |
+
+Takeaways (all match the validation results):
+- Human corrections are the clear win: DAgger beats the same pilot without corrections on
+  every one of the 10 training seeds.
+- Pruning to 5 asteroids costs about 330 points (about 0.8 more hits per run).
+- Among pruning rules focus scores best. Its lead over min_approach just clears zero
+  (+123 ± 100), but that is one of three focus comparisons, so call it suggestive, not proven.
+- The autopilot still has the best plain score (−55), so on easy fields no learned pilot
+  beats "ignore the rocks and fly up". Under the impact-speed score the slow, cautious
+  pruned pilots come out ahead of it (random top 5 −346, focus −463 vs autopilot −745):
+  a side observation only, since that score was chosen after seeing results.
