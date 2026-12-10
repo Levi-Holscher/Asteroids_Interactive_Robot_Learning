@@ -200,6 +200,12 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   corrections (the "is it just more data?" control, results/dagger_control.csv).
 - `run_f7.py`: F7 sweep, trains and flies a pilot per (pruning rule, k, training seed),
   results/f7_sweep.csv, `--report` for the table. `config.MAIN_K = 5` is the main k.
+- `final_test.py`: the final comparison (8 conditions, 10 pilots each, one row per run with
+  impact speeds). Default = validation fields (rehearsal Dec 9 reproduced every earlier
+  number, 7 min). `--final` = the 100 TEST fields, run ONCE; refuses if
+  results/final_test.csv exists (`--resume` finishes an interrupted run). Uses
+  `models/focus.pkl`, which is committed (forced past .gitignore) so every machine uses the
+  same focus model. `impact_score.py`: impact-speed side analysis.
 - `mark.py --marker <you> --player <whose demos> --episode N`: freeze-frame marking. Pause,
   click asteroids that matter, ENTER saves the frame (clicked = 1, every other live
   asteroid = 0); unsaved clicks are dropped when you change tick. Logic lives in
@@ -217,7 +223,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   `GridRecorder`), `play_grid.py` (`--list`, `--replay N`), DB `data/grid_demos.sqlite`.
 - Current project focus is the **main asteroid game**; Dodge Run and Lattice Gate are kept
   but not part of the current proposal.
-- `tests/`: `python -m pytest -q` (123 tests at last count). Keep them passing; add tests
+- `tests/`: `python -m pytest -q` (126 tests at last count). Keep them passing; add tests
   for new code.
 
 ## Important behaviors / invariants

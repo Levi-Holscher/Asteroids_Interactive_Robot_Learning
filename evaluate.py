@@ -112,7 +112,8 @@ def run_episode(policy, seed, difficulty, rule="all", k=None, rng=None, focus_mo
             obs = build_observation(game.get_state(), game.s)
             action = policy.act(prune(obs, rule, k, rng, focus_model))
         game.step(action)
-    return dict(seed=seed, outcome=game.outcome, hits=game.hits, time=game.t, fuel=game.fuel)
+    return dict(seed=seed, outcome=game.outcome, hits=game.hits, time=game.t, fuel=game.fuel,
+                impact_speeds=list(game.impact_speeds))
 
 
 def summarize(results):

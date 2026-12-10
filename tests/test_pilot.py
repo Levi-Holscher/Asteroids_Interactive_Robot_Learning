@@ -240,3 +240,36 @@ def test_nearest_neighbors_matches_sklearn():
     ours = NearestNeighbors(7).fit(X, y).predict_proba(Q)
     theirs = KNeighborsClassifier(7).fit(X, y).predict_proba(Q)
     assert np.allclose(ours, theirs)
+
+
+def test_sim_records_one_impact_speed_per_hit():
+    from evaluate import AutopilotBaseline
+    total = 0
+    for seed in (1, 2, 3, 4, 5):
+        r = run_episode(AutopilotBaseline(), seed, "hard")
+        assert len(r["impact_speeds"]) == r["hits"]
+        assert all(v >= 0 for v in r["impact_speeds"])
+        total += r["hits"]
+    assert total > 0                                  # the autopilot does get hit on hard
+
+
+def test_final_test_dry_run_and_one_shot_guard(tmp_path, monkeypatch, capsys):
+    import final_test
+    db = tmp_path / "demos_bot.sqlite"
+    record_autopilot_runs(db)
+    real = final_test.run_job
+    monkeypatch.setattr(final_test, "run_job", lambda *a, **kw: real(*a, files=[str(db)], **kw))
+    out = str(tmp_path / "final.csv")
+    args = ["--n", "2", "--pilots", "2", "--out", out,
+            "--conditions", "sees_all", "random_5", "dagger", "autopilot"]
+    assert final_test.main(args) == 0
+    rows = final_test.read_rows(out)
+    assert len(rows) == (3 * 2 + 1) * 2             # 3 learned x 2 pilots + autopilot, 2 fields each
+    assert all(len(r["impact_speeds"]) == r["hits"] for r in rows)
+    s = final_test.summarize(rows)
+    assert s["autopilot"]["success"] == 1.0 and s["sees_all"]["pilots"] == 2
+    assert final_test.main(args) == 0               # rerun: nothing left to do
+    assert len(final_test.read_rows(out)) == len(rows)
+    # --final never overwrites an existing test results file
+    assert final_test.main(["--final", "--out", out]) == 1
+    assert "used once" in capsys.readouterr().out
