@@ -71,7 +71,11 @@ def main(argv=None):
     left, top = r.to_px(-r.vm, y1)
     right, bottom = r.to_px(r.W + r.vm, y0)
     crop = pygame.Rect(left, top, right - left, bottom - top).clip(r.view_rect)
-    pygame.draw.rect(r.screen, (255, 255, 255), crop, 2)
+    shade = pygame.Surface(r.view_rect.size, pygame.SRCALPHA)    # darken outside the box
+    shade.fill((0, 0, 0, 120))
+    shade.fill((0, 0, 0, 0), crop.move(-r.view_rect.x, -r.view_rect.y))
+    r.screen.blit(shade, r.view_rect.topleft)
+    pygame.draw.rect(r.screen, (255, 255, 255), crop.inflate(-6, -6), 3)  # inset: all 4 sides show
     os.makedirs(args.out, exist_ok=True)
     pygame.image.save(r.screen.subsurface(r.view_rect), os.path.join(args.out, "game_full.png"))
 
