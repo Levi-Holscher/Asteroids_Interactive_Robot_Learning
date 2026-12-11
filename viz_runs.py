@@ -29,7 +29,7 @@ from game.recorder import Recorder
 from game.sim import GAME_VERSION, AsteroidGame
 
 
-def fly(policy, name, seed, difficulty, recorder=None, rule="all", k=None):
+def fly(policy, name, seed, difficulty, recorder=None, rule="all", k=None, focus_model=None):
     """Fly one run; returns a list of (state, action, visible_ids) per tick."""
     rng = np.random.default_rng(0)
     game = AsteroidGame(seed=seed, difficulty=difficulty)
@@ -40,7 +40,7 @@ def fly(policy, name, seed, difficulty, recorder=None, rule="all", k=None):
     frames = []
     while not game.done:
         state = game.get_state()
-        obs = prune(build_observation(state, game.s), rule, k, rng)
+        obs = prune(build_observation(state, game.s), rule, k, rng, focus_model)
         if hasattr(policy, "act_game"):
             action = policy.act_game(game)
         else:

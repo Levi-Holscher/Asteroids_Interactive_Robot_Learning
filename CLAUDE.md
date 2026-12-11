@@ -204,6 +204,7 @@ Optional/reach: human-in-the-loop corrections during training; recovering a rewa
   corrections (the "is it just more data?" control, results/dagger_control.csv).
 - `run_f7.py`: F7 sweep, trains and flies a pilot per (pruning rule, k, training seed),
   results/f7_sweep.csv, `--report` for the table. `config.MAIN_K = 5` is the main k.
+- `make_paper_figures.py` / `make_talk_clips.py`: the paper's game figure and the talk's video clips, written into the paper repo (`figures/`, `slides/media/`; clips need ffmpeg).
 - `final_test.py`: the final comparison (8 conditions, 10 pilots each, one row per run with
   impact speeds). Default = validation fields (rehearsal Dec 9 reproduced every earlier
   number, 7 min). `--final` = the 100 TEST fields, run ONCE; refuses if

@@ -198,6 +198,53 @@ def main(argv=None):
     return 0
 
 
+def draw_screen(r, session, states, speed, paused, alpha=0.0):
+    """Draw one frame of the marking screen (field, rings, HUD). Also used by
+    make_talk_clips.py to film the tool."""
+    ep, steps = session.ep, session.steps
+    i = session.i
+    st = interpolate_state(states[i], states[min(i + 1, session.last)], alpha)
+    step = steps[i]
+
+    r.draw_field()
+    r.draw_trail([(s["ship"]["x"], s["ship"]["y"]) for s in states[: i + 1]])
+    r.draw_asteroids(st["asteroids"], config.SHOW_ASTEROID_IDS)
+    r.draw_walls()
+    r.draw_rings(st["asteroids"], session.selected, GOOD)   # after the walls: always visible
+    r.draw_ship(st["ship"], thrusting=bool(step["action_thrust"]),
+                invulnerable=st["invulnerable"], t=st["t"])
+
+    if session.dirty:
+        frame_line = ("Frame: NOT SAVED (press ENTER)", BAD)
+    elif session.saved is not None:
+        frame_line = (f"Frame: saved, {len(session.saved_relevant)} relevant", GOOD)
+    else:
+        frame_line = ("Frame: not marked", DIM)
+    n_marked = len(session.marked_ticks())
+    r.hud([
+        (f"Marking  episode {ep['id']}", TEXT),
+        (f"{ep['player']}  |  {ep['difficulty']}  |  seed {ep['seed']}", DIM),
+        (f"marker: {session.marker}", DIM),
+        None,
+        (f"Tick {step['tick']} / {steps[-1]['tick']}", TEXT),
+        (f"Time  {step['t']:6.2f} s", TEXT),
+        (f"Speed x{speed:g}  {'PAUSED' if paused else ''}", TEXT),
+        None,
+        (f"Clicked: {len(session.selected)} of {len(session.live_ids())}", TEXT),
+        frame_line,
+        (f"Frames marked here: {n_marked}", TEXT),
+        (f"All frames in file: {session.store.count_frames()}", DIM),
+        (session.status, DIM) if session.status else None,
+        None,
+        ("SPACE play/pause", DIM),
+        ("LEFT/RIGHT step (SHIFT x10)", DIM),
+        ("CLICK mark   ENTER save" + ("+next" if session.advance_ticks else ""), DIM),
+        ("C clear   DEL remove saved", DIM),
+        ("UP/DOWN speed  HOME start", DIM),
+        ("ESC quit", DIM),
+    ])
+
+
 def run_window(session):
     ep, steps = session.ep, session.steps
     states = [to_state(s) for s in steps]
@@ -257,48 +304,8 @@ def run_window(session):
             while acc >= dt and session.i < session.last:
                 acc -= dt
                 session.go_to(session.i + 1)
-        i = session.i
-        alpha = 0.0 if paused or i >= session.last else acc / dt
-        st = interpolate_state(states[i], states[min(i + 1, session.last)], alpha)
-        step = steps[i]
-
-        r.draw_field()
-        r.draw_trail([(s["ship"]["x"], s["ship"]["y"]) for s in states[: i + 1]])
-        r.draw_asteroids(st["asteroids"], config.SHOW_ASTEROID_IDS)
-        r.draw_walls()
-        r.draw_rings(st["asteroids"], session.selected, GOOD)   # after the walls: always visible
-        r.draw_ship(st["ship"], thrusting=bool(step["action_thrust"]),
-                    invulnerable=st["invulnerable"], t=st["t"])
-
-        if session.dirty:
-            frame_line = ("Frame: NOT SAVED (press ENTER)", BAD)
-        elif session.saved is not None:
-            frame_line = (f"Frame: saved, {len(session.saved_relevant)} relevant", GOOD)
-        else:
-            frame_line = ("Frame: not marked", DIM)
-        n_marked = len(session.marked_ticks())
-        r.hud([
-            (f"Marking  episode {ep['id']}", TEXT),
-            (f"{ep['player']}  |  {ep['difficulty']}  |  seed {ep['seed']}", DIM),
-            (f"marker: {session.marker}", DIM),
-            None,
-            (f"Tick {step['tick']} / {steps[-1]['tick']}", TEXT),
-            (f"Time  {step['t']:6.2f} s", TEXT),
-            (f"Speed x{speed:g}  {'PAUSED' if paused else ''}", TEXT),
-            None,
-            (f"Clicked: {len(session.selected)} of {len(session.live_ids())}", TEXT),
-            frame_line,
-            (f"Frames marked here: {n_marked}", TEXT),
-            (f"All frames in file: {session.store.count_frames()}", DIM),
-            (session.status, DIM) if session.status else None,
-            None,
-            ("SPACE play/pause", DIM),
-            ("LEFT/RIGHT step (SHIFT x10)", DIM),
-            ("CLICK mark   ENTER save" + ("+next" if session.advance_ticks else ""), DIM),
-            ("C clear   DEL remove saved", DIM),
-            ("UP/DOWN speed  HOME start", DIM),
-            ("ESC quit", DIM),
-        ])
+        alpha = 0.0 if paused or session.i >= session.last else acc / dt
+        draw_screen(r, session, states, speed, paused, alpha)
         pygame.display.flip()
 
 
