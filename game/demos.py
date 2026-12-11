@@ -54,7 +54,8 @@ def default_demo_files():
 
 def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] = None,
                outcomes: Sequence[str] = ("win",), max_hits: Optional[int] = None,
-               K: Optional[int] = None, random_starts: str = "include") -> DemoData:
+               K: Optional[int] = None, random_starts: str = "include",
+               prune=None, dagger: str = "exclude") -> DemoData:
     """Load (observation, action) pairs from demo files.
 
     files       demo .sqlite files (default: every player's file)
@@ -64,9 +65,19 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
     K           asteroid slots in the observation (default config.OBS_MAX_ASTEROIDS)
     random_starts  recovery runs recorded with play.py --random-start:
                    "include" (default), "exclude", or "only"
+    prune       optional function obs -> obs applied before flattening, so a pilot can be
+                trained on exactly the pruned view it will fly with (task F7)
+    dagger      correction runs recorded with play_dagger.py (notes = "dagger"):
+                "exclude" (default), "include", or "only". From these runs ONLY the ticks
+                where the human held a key are used (the pilot's own ticks are not human
+                demonstrations). outcomes / max_hits don't apply to them: a correction is
+                useful even if the run went badly later. Runs abandoned with ESC
+                (outcome "quit") are dropped: that is how a player throws a run away.
     """
     if random_starts not in ("include", "exclude", "only"):
         raise ValueError("random_starts must be 'include', 'exclude' or 'only'")
+    if dagger not in ("include", "exclude", "only"):
+        raise ValueError("dagger must be 'include', 'exclude' or 'only'")
     files = list(files) if files is not None else default_demo_files()
     X_parts, y_parts, run_parts, prev_parts, tick_parts, run_info = [], [], [], [], [], []
 
@@ -76,33 +87,50 @@ def load_demos(files: Optional[Sequence[str]] = None, difficulty: Optional[str] 
         con.close()
         for ep_id, player, diff, outcome, hits, notes in rows:
             is_recovery = notes == "random_start"
+            is_dagger = notes == "dagger"
             if (random_starts == "exclude" and is_recovery) or (random_starts == "only" and not is_recovery):
+                continue
+            if (dagger == "exclude" and is_dagger) or (dagger == "only" and not is_dagger):
                 continue
             if difficulty is not None and diff != difficulty:
                 continue
-            if outcome not in outcomes:
+            if is_dagger and outcome == "quit":    # ESC = "throw this run away"
                 continue
-            if max_hits is not None and (hits is None or hits > max_hits):
-                continue
+            if not is_dagger:
+                if outcome not in outcomes:
+                    continue
+                if max_hits is not None and (hits is None or hits > max_hits):
+                    continue
             ep, steps = load_episode(path, ep_id)
-            obs_rows, acts = [], []
+            obs_rows, acts, human = [], [], []
             for st in steps:
                 if st["action_turn"] is None:      # final row: state after the last action
                     continue
-                obs = build_observation(state_from_step(st), ep["settings"], K=K)
-                obs_rows.append(flatten(obs))
+                # in a dagger run, a tick with saved keys = the human was flying
+                is_human = (not is_dagger) or st.get("key_left") is not None
                 acts.append(ACTION_INDEX[(int(st["action_turn"]), int(st["action_thrust"]))])
-            if not acts:
+                human.append(is_human)
+                if not is_human:
+                    obs_rows.append(None)          # not used: the pilot's own action
+                    continue
+                obs = build_observation(state_from_step(st), ep["settings"], K=K)
+                if prune is not None:
+                    obs = prune(obs)
+                obs_rows.append(flatten(obs))
+            keep = np.flatnonzero(human)
+            if len(keep) == 0:
                 continue
+            acts_arr = np.array(acts, dtype=np.int64)
+            prev_all = np.concatenate([[-1], acts_arr[:-1]])   # whoever acted on the tick before
             run_id = len(run_info)
             run_info.append(dict(file=os.path.basename(path), episode_id=ep_id, player=player,
-                                 difficulty=diff, outcome=outcome, hits=hits, ticks=len(acts),
-                                 random_start=is_recovery))
-            X_parts.append(np.stack(obs_rows))
-            y_parts.append(np.array(acts, dtype=np.int64))
-            run_parts.append(np.full(len(acts), run_id, dtype=np.int64))
-            prev_parts.append(np.array([-1] + acts[:-1], dtype=np.int64))
-            tick_parts.append(np.arange(len(acts), dtype=np.int64))
+                                 difficulty=diff, outcome=outcome, hits=hits, ticks=len(keep),
+                                 random_start=is_recovery, dagger=is_dagger))
+            X_parts.append(np.stack([obs_rows[i] for i in keep]))
+            y_parts.append(acts_arr[keep])
+            run_parts.append(np.full(len(keep), run_id, dtype=np.int64))
+            prev_parts.append(prev_all[keep])
+            tick_parts.append(keep.astype(np.int64))
 
     if not X_parts:
         n = flat_size(K)
@@ -122,9 +150,23 @@ def split_by_run(data: DemoData, val_fraction=0.2, seed=0):
     n_val = max(1, int(round(n_runs * val_fraction))) if n_runs > 1 else 0
     val_runs = set(order[:n_val].tolist())
     is_val = np.array([r in val_runs for r in data.runs], dtype=bool)
-    pick = lambda m: data._replace(X=data.X[m], y=data.y[m], runs=data.runs[m],
-                                   prev=data.prev[m], ticks=data.ticks[m])
-    return pick(~is_val), pick(is_val)
+    return _select(data, ~is_val), _select(data, is_val)
+
+
+def take_runs(data: DemoData, n_runs: int, seed=0) -> DemoData:
+    """Keep only n_runs whole runs, picked at random (same seed = same runs), for
+    learning curves. run_info is kept whole, so run numbers still match it."""
+    present = np.unique(data.runs)
+    if n_runs >= len(present):
+        return data
+    keep = np.random.default_rng(seed).choice(present, n_runs, replace=False)
+    return _select(data, np.isin(data.runs, keep))
+
+
+def _select(data: DemoData, m) -> DemoData:
+    """The examples where boolean mask m is True."""
+    return data._replace(X=data.X[m], y=data.y[m], runs=data.runs[m],
+                         prev=data.prev[m], ticks=data.ticks[m])
 
 
 # ----------------------------------------------------------------------------

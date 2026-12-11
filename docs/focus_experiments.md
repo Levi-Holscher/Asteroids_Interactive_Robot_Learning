@@ -124,3 +124,184 @@ Next: ~20 more shared frames from a different run and a third person.
   miss distance d_min.
 - Ranking rules differ most at k = 1–3, so that is where pruning should change how well
   the pilot flies (task F7).
+
+## Pruned pilots with 10 pilots each (F7, Dec 9)
+
+`python run_f7.py --rules all focus min_approach closest_now random --ks 5 --train-seeds 10
+--max-hits 1 --jobs 10 --out results/f7_clean_10p.csv`. Neural-net pilot, clean demos (easy wins
+with ≤ 1 hit), 10 training seeds × 100 validation fields, focus model retrained on 103 frames.
+Score = +1000 top, −1000 wall, −500 per hit. "±" = 95% interval over the 10 pilots.
+
+| What the pilot sees | Score | Reach top | Hits/run | Walls / timeouts (of 1000) |
+|---|---|---|---|---|
+| all asteroids | **−772 ± 59** | 80% | **2.76** | 191 / 8 |
+| focus top-5 | −1023 ± 114 | 80% | 3.50 | 76 / 120 |
+| min_approach top-5 | −1112 ± 117 | 75% | 3.57 | 74 / 178 |
+| closest_now top-5 | −1118 ± 128 | 71% | 3.51 | 73 / 218 |
+| random top-5 | −1157 ± 170 | 86% | 3.99 | 17 / 126 |
+
+- Seeing everything is clearly best (fewest hits). Every pruned pilot takes ~0.7-1.2 more
+  hits per run.
+- Focus is the best of the pruning rules on score, but not significantly: paired by training
+  seed, focus − min_approach = +89 ± 138, focus − closest_now = +96 ± 165, focus − random =
+  +134 ± 189; focus wins in 6 of 10 seeds against each.
+- Random top-5 reaches the top most often and crashes into walls least, but takes the most
+  hits: with random rocks visible, the pilot leans on the ship-state inputs (walls, velocity).
+
+## Side experiment: what kind of function should the pilot be? (Dec 9)
+
+Same setup, `run_f7.py --kind knn|logreg --compact` (one pilot each, no training randomness),
+visible asteroids moved to the first slots (`compact_slots`) so "slot 1" always means the
+first visible rock.
+
+| What the pilot sees | Neural net (10 pilots) | Nearest neighbors, k = 10 | Logistic regression |
+|---|---|---|---|
+| all asteroids | 80% top, 2.76 hits | 36% top, 2.10 hits, 64 walls | 0% top (83 timeouts) |
+| focus top-5 | 80%, 3.50 | 36%, 2.22, 59 walls | 0% |
+| min_approach top-5 | 75%, 3.57 | 39%, 2.31, 53 walls | 0% |
+| random top-5 | 86%, 3.99 | **76%**, 3.64, 7 walls | 0% |
+
+- A linear model can't fly at all: it never reaches the top, just drifts until the time
+  limit. Flying needs "and" rules (thrust if pointing up AND not drifting at a wall), which
+  need a hidden layer.
+- Nearest neighbors flies, badly (36%), and crashes into walls. Pruning to the focus top-5
+  did NOT help it, against our guess. The telling result is random top-5 doing best (76%):
+  when the visible rocks are random, rock numbers stop dominating the "most similar moment"
+  distance and the ship-state numbers (walls, velocity) decide the match. So for nearest
+  neighbors the problem is not too many rocks but rocks outweighing the ship's own state.
+- The neural net is the right pilot; the other two are a sentence each in the paper.
+- Code: `BCPilot(kind="knn"|"logreg", compact=True)`, `game/pilot.py` `NearestNeighbors`
+  (plain-numpy, ~2 ms per tick; scikit-learn's was ~90 ms). Results:
+  `results/f7_knn.csv`, `results/f7_logreg.csv`.
+
+## Learning curve: does focus learn faster? (Dec 9)
+
+The revised proposal claims focus helps the pilot "learn faster". Test: train on only 15, 30,
+60 or all clean demo runs (random runs per training seed, the same runs for every rule),
+k = 5, 10 pilots each, 100 validation fields. `run_f7.py --runs 15 30 60 0`,
+`results/f7_curve.csv`. Score = +1000 top, −1000 wall, −500 per hit.
+
+| Demo runs | all | focus | min_approach | closest_now | random |
+|---|---|---|---|---|---|
+| 15 | **−944** (38%, 1.42 hits) | −1062 (39%, 1.73) | −1132 (35%, 1.76) | −1200 (35%, 1.99) | −979 (67%, 2.71) |
+| 30 | **−938** (48%, 1.80) | −1062 (52%, 2.26) | −1061 (53%, 2.35) | −1134 (54%, 2.67) | −1040 (75%, 3.13) |
+| 60 | **−791** (64%, 2.17) | −1013 (74%, 3.08) | −1056 (71%, 3.07) | −1041 (73%, 3.25) | −1002 (89%, 3.70) |
+| all | **−772** (80%, 2.76) | −1023 (80%, 3.50) | −1112 (75%, 3.57) | −1118 (71%, 3.51) | −1157 (86%, 3.99) |
+
+(score, then success and hits per run)
+
+- **No, by score.** Seeing every asteroid has the best score at every data size. Focus does
+  not close the gap with less data.
+- **Success and hits pull in opposite directions.** With 30-60 runs the pruned pilots reach
+  the top more often than the sees-all pilot (focus 74% vs 64% at 60 runs), but take about one
+  more hit per run. Hiding rocks makes the pilot more willing to just fly up. Random top-5 is
+  the extreme: highest success at every size, most hits.
+- **Training time does not change.** 0.5 s (15 runs) to 3.8 s (all) per pilot, the same for
+  every rule: pruning hides rocks but the input vector keeps its size, so the net does the
+  same work. Training time is not a useful measure here.
+- The full-data row repeats the earlier 10-pilot sweep exactly (same seeds), as it should.
+- Context for the paper: the blind fly-straight autopilot gets 100% success with 2.1 hits on
+  easy (score about −50), better than every learned pilot on both counts. Easy fields are
+  sparse enough that flying straight up works; the learned pilots copy human steering and
+  pay for it in wall crashes. Report this honestly in the benchmark.
+
+## Side analysis: hits scored by impact speed (Dec 9)
+
+Does the autopilot only win because every hit costs the same? Rescore: damage per hit =
+c × (relative impact speed)², c = 1000 / MAX_SPEED² (a hit at full ship speed = −1000);
++1000 top, −1000 wall. Easy validation fields, one saved pilot each, `python impact_score.py`.
+
+| | Success | Hits/run | Impact speed | Old score | New score |
+|---|---|---|---|---|---|
+| Human (Muktaka, own fields) | 94% | 1.25 | 0.27 | +254 | **+286** |
+| Autopilot | 100% | 1.82 | 0.36 | +90 | −409 |
+| DAgger round 3 | 92% | 2.25 | 0.35 | −285 | −953 |
+| Round 0 | 81% | 2.51 | 0.31 | −635 | −957 |
+| Random actions | 0% | 0.42 | 0.37 | −1210 | −1348 |
+
+The order does not change: human > autopilot > learned pilots > random. The pilots are not
+hitting much more gently (rocks move too), and DAgger's faster flying makes its hits harder.
+Humans hit less often and more gently. Also checked: the autopilot still wins on medium
+(2.88 hits) and hard (3.77 hits, vs 5.78 for DAgger round 3 trained on easy); Levi's few
+hard runs (2.4 hits in 9.4 s) beat it.
+
+## FINAL: test-field results (run once, Dec 9-10)
+
+`python final_test.py --final --jobs 6` → `results/final_test.csv` (one row per run).
+100 held-out TEST fields, easy, 10 pilots per learned condition, settings frozen as on
+validation (k = 5, clean demos, corrections counted 3×). Score = +1000 top, −1000 wall,
+−500 per hit; ± = 95% interval over the 10 pilots (baselines: over fields).
+Impact score = each hit costs 1000 × (impact speed / max ship speed)² (side analysis).
+
+| Pilot | Success | Wall | Hits/run | Hit-free | Crossing time | Score | Impact score |
+|---|---|---|---|---|---|---|---|
+| Sees all asteroids | 80% | 18% | 2.74 | 4% | 25.9 s | −745 ± 70 | −696 |
+| Focus, top 5 | 81% | 10% | 3.57 | 2% | 36.7 s | −1073 ± 115 | −463 |
+| Min approach, top 5 | 75% | 8% | 3.73 | 2% | 38.9 s | −1196 ± 132 | −504 |
+| Closest now, top 5 | 76% | 6% | 3.62 | 2% | 37.1 s | −1106 ± 150 | −590 |
+| Random, top 5 | 85% | 2% | 4.11 | 2% | 40.7 s | −1220 ± 170 | −346 |
+| **HG-DAgger (round 3)** | **94%** | 6% | **2.44** | 6% | 18.1 s | **−340 ± 40** | −703 |
+| Autopilot (ignores rocks) | 100% | 0% | 2.11 | 5% | 10.0 s | −55 ± 121 | −745 |
+| Random actions | 3% | 97% | 0.48 | 0% | 9.6 s | −1180 ± 78 | −1333 |
+
+Paired by training seed (same seed = same random start), score difference ± 95%:
+
+| Comparison | Difference | Pilots where the first is better |
+|---|---|---|
+| DAgger − sees all | **+406 ± 90** | 10 / 10 |
+| Sees all − focus | **+328 ± 131** | 9 / 10 |
+| Focus − min approach | +123 ± 100 | 8 / 10 |
+| Focus − closest now | +33 ± 104 | 6 / 10 |
+| Focus − random | +146 ± 140 | 7 / 10 |
+
+Takeaways (all match the validation results):
+- Human corrections are the clear win: DAgger beats the same pilot without corrections on
+  every one of the 10 training seeds.
+- Pruning to 5 asteroids costs about 330 points (about 0.8 more hits per run).
+- Among pruning rules focus scores best. Its lead over min_approach just clears zero
+  (+123 ± 100), but that is one of three focus comparisons, so call it suggestive, not proven.
+- The autopilot still has the best plain score (−55), so on easy fields no learned pilot
+  beats "ignore the rocks and fly up". Under the impact-speed score the slow, cautious
+  pruned pilots come out ahead of it (random top 5 −346, focus −463 vs autopilot −745):
+  a side observation only, since that score was chosen after seeing results.
+
+### Added after the main test run: pruned DAgger pilots (Dec 10)
+
+Question: the behavior-cloning pilot barely dodges, so which rocks it sees hardly matters.
+Does the focus rule matter for a pilot that flies better? Settings were fixed before flying
+and nothing was tuned on these numbers: the DAgger training data (clean demos + every
+correction, corrections counted 3×), pruned to the top 5 by each rule, 10 pilots, the same
+100 TEST fields. Caveat: the corrections were collected while the pilot saw every rock, so
+this is "pruned pilots trained on the DAgger data", not a separate DAgger run per rule.
+
+    python final_test.py --final --out results/final_test_dagger_pruned.csv \
+        --conditions dagger_focus_5 dagger_min_approach_5 dagger_closest_now_5 dagger_random_5
+
+| Pilot | Success | Wall | Hits/run | Hit-free | Crossing time | Score | Impact score |
+|---|---|---|---|---|---|---|---|
+| DAgger, sees all (from above) | 94% | 6% | 2.44 | 6% | 18.1 s | −340 ± 40 | −703 |
+| **DAgger, focus top 5** | **98%** | 2% | 2.48 | 7% | 21.9 s | **−273 ± 49** | −361 |
+| DAgger, min approach top 5 | 98% | 2% | 2.67 | 7% | 24.1 s | −371 ± 73 | −347 |
+| DAgger, closest now top 5 | 96% | 3% | 2.72 | 5% | 22.8 s | −425 ± 68 | −662 |
+| DAgger, random top 5 | 99% | 1% | 3.20 | 4% | 27.4 s | −620 ± 104 | −254 |
+
+Paired by training seed, score difference ± 95% (same method as above):
+
+| Comparison | Difference | Pilots where focus is better |
+|---|---|---|
+| Focus − sees all (both DAgger) | +66 ± 41 | 9 / 10 |
+| Focus − min approach | +98 ± 68 | 8 / 10 |
+| Focus − closest now | +152 ± 75 | 8 / 10 |
+| Focus − random | +346 ± 96 | 10 / 10 |
+| DAgger focus − behavior-cloning focus | +800 ± 104 | 10 / 10 |
+
+Takeaways:
+- With the better pilot, the rule ordering matches how well each rule agrees with human
+  marks (focus > min approach > closest now > random), and focus beats every other rule.
+  All four intervals clear zero, but they are four comparisons on a condition added after
+  the main run, so report it as a follow-up result, not the pre-planned headline.
+- Pruning to the focus model's top 5 no longer costs anything: it scores slightly better
+  than seeing all 20 rocks (+66 ± 41) and loses fewer runs to walls (2% vs 6%).
+- Contrast with behavior cloning, where pruning cost ~330 points and the rules were within
+  noise: human-guided focus seems to pay off only once the pilot can act on what it sees.
+- Still below the autopilot's plain score (−55).

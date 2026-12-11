@@ -16,7 +16,8 @@ What it prints
      marked rocks caught  share of all marked asteroids that are in the top k
    The rules: focus (this model), min_approach (smallest predicted miss distance d_min),
    closest_now (smallest gap right now), random.
-2. Learning curve: held-out "all marked in top 3" when training on 25/50/75/100% of the
+2. Learning curve: held-out "all marked in top MAIN_K" (config.MAIN_K, the main pruning
+   level) when training on 25/50/75/100% of the
    training runs. Still rising at 100% = more marks would help.
 3. The model's weights (which inputs it relies on).
 Then it trains one final model on ALL marks and saves it.
@@ -96,11 +97,12 @@ def main(argv=None):
     print("\nMarked rocks caught in the top k (share of marked rocks)")
     print_table(res, KS, "recall")
 
-    print("\nLearning curve: held-out 'all marked in top 3' vs share of training runs used")
+    k = config.MAIN_K
+    print(f"\nLearning curve: held-out 'all marked in top {k}' vs share of training runs used")
     for share in (0.25, 0.5, 0.75, 1.0):
-        r = held_out_agreement(frames, args.folds, (3,), args.C, train_share=share)
-        print(f"  {share:4.0%} of runs: focus {r[('focus', 3)]['all_caught']:.2f}"
-              f"   (min_approach {r[('min_approach', 3)]['all_caught']:.2f})")
+        r = held_out_agreement(frames, args.folds, (k,), args.C, train_share=share)
+        print(f"  {share:4.0%} of runs: focus {r[('focus', k)]['all_caught']:.2f}"
+              f"   (min_approach {r[('min_approach', k)]['all_caught']:.2f})")
 
     model = FocusModel(C=args.C).fit(X, y)
     print("\nWeights of the final model (inputs standardized; + = makes 'relevant' more likely)")

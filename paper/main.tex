@@ -1,0 +1,244 @@
+% CS 7648 final paper -- IEEE conference template (two-column, 10pt).
+% Upload the whole paper/ folder to Overleaf (New Project -> Upload Project -> paper.zip).
+% Limit: 8 pages. Instructor asks for nothing smaller than 10pt and single spacing:
+% do not shrink fonts or squeeze spacing to fit.
+%
+% Lines starting with % are notes to us; they do not show in the PDF.
+% Each section says roughly how much space it gets and what goes in it.
+% Search for "TODO" to find everything still to write.
+
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}      % nicer table lines: \toprule \midrule \bottomrule
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xcolor}
+
+% \todo{...} shows red text in the PDF so nothing gets forgotten. Delete before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% \figbox{width}{height}{text}: grey box standing in for a figure we haven't made yet.
+\newcommand{\figbox}[3]{\fbox{\parbox[c][#2][c]{#1}{\centering\small\textcolor{gray}{#3}}}}
+
+\begin{document}
+
+\title{Learning What to Look At: Human-Guided Focus and Corrections\\
+for Imitation Learning in an Asteroid-Dodging Game}
+% TODO: title is a placeholder; change it if the story changes.
+
+\author{
+\IEEEauthorblockN{Levi Holscher}
+\IEEEauthorblockA{Georgia Institute of Technology}
+\and
+\IEEEauthorblockN{Muktaka Joshipura}
+\IEEEauthorblockA{Georgia Institute of Technology}
+\and
+\IEEEauthorblockN{Adrian Kalisz}
+\IEEEauthorblockA{Georgia Institute of Technology}
+}
+
+\maketitle
+
+% ======================================================================
+\begin{abstract}
+% ~150-200 words. Write LAST. One or two sentences each:
+%  problem -> what we did -> benchmark -> main numbers -> takeaway.
+\todo{Abstract.}
+\end{abstract}
+
+% ======================================================================
+\section{Introduction}
+\label{sec:intro}
+% ~0.75 page.
+%  - Problem: robots that learn from people often see far more than matters
+%    (delivery robot among dozens of pedestrians; only a few could collide).
+%  - Our idea: people mark which objects matter in paused frames; a focus model learns
+%    from the marks and the pilot only sees what it picks. Also: humans correct the pilot
+%    live while it flies (human-gated DAgger).
+%  - Say plainly that, following feedback on our first proposal, we narrowed the project
+%    from comparing learning methods in general to improving learning in ONE game, so all
+%    claims are about this game.
+%  - Contributions list (3-4 bullets).
+%  - One sentence previewing the main results.
+\todo{Introduction.}
+
+% ======================================================================
+\section{Related Work}
+\label{sec:related}
+% ~0.75 page. Group by idea, not paper by paper.
+
+\subsection{Learning from human attention}
+% AGIL [zhang2018agil]: eye gaze -> attention map -> imitation, Atari.
+% Atari-HEAD [zhang2019atarihead]: the gaze + demonstration dataset behind it.
+% ViSaRL [liang2024visarl]: human-annotated saliency guides visual RL.
+% Difference from us: they work on pixels and collect all human data up front; we mark
+% objects (asteroids) and the inputs are object lists, not images.
+\todo{Attention / saliency paragraph.}
+
+\subsection{Learning from human corrections}
+% COACH [celemin2015coach]: corrective advice while the robot acts.
+% LIFI [hedlund2025lifi]: features learned from interventions.
+% DAgger [ross2011dagger] and HG-DAgger [kelly2019hgdagger]: the human takes over when
+% the learner goes wrong; corrections are added to the training data.
+\todo{Corrections / interactive imitation paragraph.}
+
+\subsection{Imitation in rotate-and-thrust games}
+% Lunar Lander as an imitation test bed [rahtz2019interface], [wang2020swail]:
+% human demos there are usually imperfect, like ours.
+\todo{Closest test beds paragraph.}
+
+% ======================================================================
+\section{Methods}
+\label{sec:methods}
+% ~2 pages total. Most of the content already exists in CLAUDE.md and docs/.
+
+\subsection{Asteroid game}
+% Field 1.6 x 3.0 world units, 20 ticks/s, 6 actions (turn left/right/none x thrust or not).
+% Win = cross the top; lose = side/bottom wall or 60 s timeout. Hits do not end a run.
+% Same seed = same asteroid field whatever the player does (spent rocks stay in the physics),
+% so humans and pilots can be compared on identical fields.
+% Seeds >= 900,000 reserved: 100 validation fields for tuning, 100 test fields used once.
+% Score: +1000 top, -1000 wall, -500 per hit.
+\todo{Game description.}
+
+\begin{figure}[t]
+\centering
+\figbox{0.9\columnwidth}{4cm}{Game screenshot: ship, asteroids, walls, goal line}
+% When ready: \includegraphics[width=\columnwidth]{figures/game.png}
+\caption{\todo{Caption: the asteroid game.}}
+\label{fig:game}
+\end{figure}
+
+\subsection{What the pilot sees}
+% Observation: ship (8 numbers: vx, vy, heading cos/sin, 4 wall gaps) + K = 20 nearest
+% asteroids x 8 numbers (dx, dy, dvx, dvy, r, t*, d_min, gap) + a visible flag per slot.
+% t* = time of closest approach, d_min = predicted miss distance over a 2.5 s look-ahead.
+% Pruning = hiding all but k asteroids (flag = 0).
+\todo{Observation description.}
+
+\subsection{Human demonstrations}
+% Keyboard play, recorded per tick. How many runs, who, which difficulty, practice runs
+% discarded, "random start" recovery demos near the walls, clean demos = at most 1 hit.
+\todo{Demonstration data.}
+
+\subsection{Behavior cloning pilot}
+% Neural net (one hidden layer, 64 units) mapping observation -> action.
+% Left-right mirroring doubles the data. Wall-proximity inputs.
+% Mention we tried nearest neighbor and logistic regression; the net was clearly best.
+\todo{Pilot description.}
+
+\subsection{Marking what matters and the focus model}
+% Freeze-frame tool: pause a replay, click the asteroids that matter for the next move.
+% Each saved frame labels every live asteroid 1/0.
+% Focus model: logistic regression on 12 inputs per asteroid; ranks asteroids.
+% Pruning rules compared: focus (ours), min_approach (smallest predicted miss distance),
+% closest_now (smallest gap now), random.
+\todo{Marking tool and focus model.}
+
+\subsection{Human corrections (HG-DAgger)}
+% Pilot flies; the human holds a key to take over; only human-flown ticks are added.
+% Rounds 1-3; corrections counted 3x in training; runs abandoned with ESC dropped.
+% Equal-ticks control: same number of ordinary demo ticks instead of corrections.
+\todo{DAgger procedure.}
+
+\begin{figure}[t]
+\centering
+\figbox{0.9\columnwidth}{3.5cm}{Pipeline diagram: demos $\rightarrow$ observation
+$\rightarrow$ (focus model prunes) $\rightarrow$ pilot; marks $\rightarrow$ focus model;
+corrections $\rightarrow$ pilot}
+\caption{\todo{Caption: overview of the pipeline.}}
+\label{fig:pipeline}
+\end{figure}
+
+% ======================================================================
+\section{Results}
+\label{sec:results}
+% ~2.5 pages. The syllabus requires a benchmark: ours is the 100 held-out TEST fields,
+% with the baselines below. Validation-field numbers can support side experiments.
+
+\subsection{Benchmark}
+% Describe: 100 held-out test fields never used for demos or tuning; 10 pilots per
+% condition (different training seeds); 95% intervals over pilots.
+% Baselines: random actions, scripted autopilot, pilot that sees every asteroid.
+\todo{Benchmark setup.}
+
+\begin{table}[t]
+\centering
+\caption{Test-field results (100 fields, 10 pilots each, 95\% intervals).
+\todo{fill from final run}}
+\label{tab:main}
+\begin{tabular}{lccc}
+\toprule
+Pilot & Success (\%) & Hits / run & Score \\
+\midrule
+Random actions        & -- & -- & -- \\
+Scripted autopilot    & -- & -- & -- \\
+\midrule
+Sees all asteroids    & -- & -- & -- \\
+Focus, top 5 (ours)   & -- & -- & -- \\
+Min approach, top 5   & -- & -- & -- \\
+Closest now, top 5    & -- & -- & -- \\
+Random, top 5         & -- & -- & -- \\
+\midrule
+HG-DAgger round 3     & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Does focus pick what people pick?}
+% Agreement with held-out human marks: share of frames where all marked rocks are in the
+% rule's top k (k = 1, 2, 3, 5, 10). Human-human agreement as the ceiling.
+\todo{Focus agreement results.}
+
+\subsection{Do focused pilots fly better or learn faster?}
+% Pruned pilots vs sees-all on the test fields; learning curve vs number of demo runs
+% (15/30/60/all) and training time.
+\todo{Pruned-pilot and learning-curve results.}
+
+\begin{figure}[t]
+\centering
+\figbox{0.9\columnwidth}{4cm}{Learning curve: success vs number of demo runs, one line per rule}
+\caption{\todo{Caption: learning curve.}}
+\label{fig:curve}
+\end{figure}
+
+\subsection{Do human corrections help?}
+% Score by round 0-3, correction weight, equal-ticks control.
+\todo{DAgger results.}
+
+\begin{figure}[t]
+\centering
+\figbox{0.9\columnwidth}{4cm}{Score by DAgger round, with the equal-ticks control}
+\caption{\todo{Caption: DAgger rounds.}}
+\label{fig:dagger}
+\end{figure}
+
+% ======================================================================
+\section{Discussion}
+\label{sec:discussion}
+% ~0.75 page.
+%  - Why might pruning to 5 hurt when there is plenty of data? Why corrections help
+%    (they cover states the human demos never reach, e.g. near walls).
+%  - Limitations: one game (by design, per feedback), easy difficulty, few marked frames,
+%    low human-human agreement, small team of demonstrators.
+%  - What we planned but did not do: live correction of the focus itself, the GAIL
+%    objective, recovering a reward function.
+\todo{Discussion and limitations.}
+
+% ======================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% ~0.25 page. Main findings in 3-4 sentences + future work.
+\todo{Conclusion.}
+
+% ======================================================================
+% \nocite{*} lists every entry in references.bib even if not cited yet. Cite in the text
+% with \cite{key} (keys are in references.bib); remove \nocite{*} once everything is cited.
+\nocite{*}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

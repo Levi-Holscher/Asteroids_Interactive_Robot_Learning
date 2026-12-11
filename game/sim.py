@@ -278,6 +278,7 @@ class AsteroidGame:
         self.fuel_thrust = 0.0
         self.fuel_rotate = 0.0
         self.hits = 0
+        self.impact_speeds = []   # per hit: relative speed ship vs rock (wu/s); analysis only
         self.invuln_until = -1.0
         self.outcome = RUNNING
         self.done = False
@@ -410,6 +411,8 @@ class AsteroidGame:
                     touching.append(a)
             if touching:
                 self.hits += 1
+                self.impact_speeds.append(max(math.hypot(sh.vx - a.vx, sh.vy - a.vy)
+                                              for a in touching))
                 self.invuln_until = self.t + s["INVULN_TIME"]
                 events.append("hit")
                 for a in touching:

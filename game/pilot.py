@@ -33,6 +33,15 @@ How it works
 5. Acting: highest-scoring action (default) or sampled in proportion to the scores
    (stochastic=True).
 
+Other function types (side experiment, Dec 9; the neural net stays the main pilot):
+     kind="knn"     nearest neighbors: find the n_neighbors most similar demo moments
+                    (after scaling) and vote on their actions. No training randomness.
+                    Ignores example weights.
+     kind="logreg"  logistic regression: a linear model (no hidden layer).
+     compact=True   move the visible asteroid rows to the first slots before anything
+                    else, so after pruning "slot 1" always means "the first rock I can see"
+                    (matters for knn, where every slot counts equally in the distance).
+
 Pruning is invisible to this class: it always receives the (possibly pruned) observation.
 """
 
@@ -43,7 +52,7 @@ import numpy as np
 from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
 
-from game.observation import SHIP_COLUMNS, flatten
+from game.observation import AST_DIM, SHIP_COLUMNS, SHIP_DIM, flatten
 from game.sim import ACTIONS
 
 N_ACTIONS = len(ACTIONS)
@@ -69,6 +78,46 @@ def wall_time_inputs(X):
     return np.hstack([walls, walls.min(axis=1, keepdims=True), vy[:, None]]).astype(np.float32)
 
 
+def compact_slots(X):
+    """Rows of flatten(obs) with the visible asteroid rows moved to the front (keeping
+    their nearest-first order) and the mask moved to match. Hidden rows are zeros already."""
+    X = np.asarray(X)
+    K = (X.shape[1] - SHIP_DIM) // (AST_DIM + 1)
+    ast = X[:, SHIP_DIM:SHIP_DIM + K * AST_DIM].reshape(len(X), K, AST_DIM)
+    mask = X[:, SHIP_DIM + K * AST_DIM:]
+    order = np.argsort(mask == 0, axis=1, kind="stable")        # visible (False) first
+    ast = np.take_along_axis(ast, order[:, :, None], axis=1)
+    mask = np.take_along_axis(mask, order, axis=1)
+    return np.hstack([X[:, :SHIP_DIM], ast.reshape(len(X), -1), mask]).astype(np.float32)
+
+
+class NearestNeighbors:
+    """k-nearest-neighbor vote, written with plain numpy: one matrix-vector product per
+    query (~2 ms against 70,000 stored moments). scikit-learn's KNeighborsClassifier was
+    ~90 ms per single query here, too slow to fly 100 fields tick by tick."""
+
+    def __init__(self, k=10):
+        self.k = k
+
+    def fit(self, X, y):
+        self.X = np.asarray(X, dtype=np.float32)
+        self.y = np.asarray(y)
+        self.sq = (self.X * self.X).sum(axis=1)
+        self.classes_ = np.unique(self.y)
+        return self
+
+    def predict_proba(self, Q):
+        Q = np.asarray(Q, dtype=np.float32)
+        k = min(self.k, len(self.y))
+        out = np.zeros((len(Q), len(self.classes_)))
+        col = np.searchsorted(self.classes_, self.y)
+        for i, q in enumerate(Q):
+            d = self.sq - 2.0 * (self.X @ q)          # squared distance, minus |q|^2 (same for all)
+            near = np.argpartition(d, k - 1)[:k]
+            out[i] = np.bincount(col[near], minlength=len(self.classes_)) / k
+        return out
+
+
 def one_hot_prev(prev):
     """(n,) previous-action indices (-1 = none) -> (n, 6) one-hot rows."""
     prev = np.asarray(prev)
@@ -81,7 +130,13 @@ def one_hot_prev(prev):
 class BCPilot:
     def __init__(self, hidden=(64,), alpha=0.1, max_iter=15, use_memory=False, wall_inputs=False,
                  balance_power=0.0, start_weight=1.0, start_seconds=2.0, tick_hz=20,
-                 stochastic=False, seed=0):
+                 stochastic=False, correction_weight=1.0, kind="mlp", n_neighbors=10,
+                 compact=False, seed=0):
+        if kind not in ("mlp", "knn", "logreg"):
+            raise ValueError("kind must be 'mlp', 'knn' or 'logreg'")
+        self.kind = kind
+        self.n_neighbors = n_neighbors
+        self.compact = compact
         self.hidden = tuple(hidden)
         self.alpha = alpha
         self.max_iter = max_iter
@@ -92,6 +147,7 @@ class BCPilot:
         self.start_seconds = start_seconds
         self.tick_hz = tick_hz
         self.stochastic = stochastic
+        self.correction_weight = correction_weight
         self.seed = seed
         self.scaler = None
         self.net = None
@@ -99,6 +155,8 @@ class BCPilot:
 
     # -- inputs ---------------------------------------------------------------
     def _inputs(self, X, prev):
+        if getattr(self, "compact", False):
+            X = compact_slots(X)
         parts = [X]
         if getattr(self, "wall_inputs", False):
             parts.append(wall_time_inputs(X))
@@ -118,15 +176,27 @@ class BCPilot:
         if self.start_weight != 1.0:
             early = data.ticks < self.start_seconds * self.tick_hz
             w[early] *= self.start_weight
+        if self.correction_weight != 1.0:      # HG-DAgger: count correction ticks extra
+            is_corr = np.array([bool(r.get("dagger")) for r in data.run_info])
+            w[is_corr[data.runs]] *= self.correction_weight
         w *= len(w) / w.sum()
         self.scaler = StandardScaler().fit(X)
-        self.net = MLPClassifier(hidden_layer_sizes=self.hidden, alpha=self.alpha,
-                                 max_iter=self.max_iter, random_state=self.seed,
-                                 verbose=verbose)
+        Xs = self.scaler.transform(X)
+        kind = getattr(self, "kind", "mlp")
+        if kind == "knn":                        # just stores the examples
+            self.net = NearestNeighbors(self.n_neighbors).fit(Xs, y)
+            return self
+        if kind == "logreg":
+            from sklearn.linear_model import LogisticRegression
+            self.net = LogisticRegression(max_iter=1000)
+        else:
+            self.net = MLPClassifier(hidden_layer_sizes=self.hidden, alpha=self.alpha,
+                                     max_iter=self.max_iter, random_state=self.seed,
+                                     verbose=verbose)
         import warnings
         with warnings.catch_warnings():          # "didn't fully converge" is intended:
             warnings.simplefilter("ignore")      # few passes = less memorizing
-            self.net.fit(self.scaler.transform(X), y, sample_weight=w)
+            self.net.fit(Xs, y, sample_weight=w)
         return self
 
     # -- using it -------------------------------------------------------------

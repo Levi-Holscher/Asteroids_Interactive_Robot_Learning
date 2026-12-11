@@ -149,6 +149,25 @@ FOCUS_C = 1.0                # logistic regression strength; smaller = simpler, 
 FOCUS_FOLDS = 5              # held-out check: runs split into this many groups
 
 # ----------------------------------------------------------------------------
+# F7 sweep (run_f7.py): pilots that see only k asteroids picked by a rule
+# ----------------------------------------------------------------------------
+SCORE_HIT_PENALTY = -500     # run score: +1000 reach the top, -1000 wall, 0 timeout, this per hit
+F7_KS = (1, 2, 3, 5, 10)     # asteroids kept visible
+PILOT_KNN_NEIGHBORS = 10     # kind="knn" pilots vote among this many most similar demo moments
+MAIN_K = 5                   # the main pruning level for comparisons and reports
+
+# ----------------------------------------------------------------------------
+# HG-DAgger (play_dagger.py, train_dagger.py): a pilot flies, a human takes over
+# ----------------------------------------------------------------------------
+DAGGER_SPEED = 1.0           # game speed while correcting (0.5 = half speed)
+DAGGER_BASE_MAX_HITS = 1     # base demos for retraining: easy wins with at most this many hits
+DAGGER_HIT_PENALTY = -500    # score per hit (+1000 reach the top, -1000 wall, 0 timeout)
+DAGGER_CORRECTION_WEIGHT = 3.0  # each correction tick counts this many times when retraining
+                                # (Dec 9, round 2: 3x/5x/10x all ~200 points better than 1x)
+DAGGER_EVAL_PILOTS = 3      # pilots (training seeds) scored per round; seed 0 is the one you fly
+F7_TRAIN_SEEDS = 3           # pilots per setting (pilots differ a lot by training seed)
+
+# ----------------------------------------------------------------------------
 # Display
 # ----------------------------------------------------------------------------
 PIXELS_PER_UNIT = 210        # window size = (FIELD + 2*margin) * this (lower it if the window is too tall)
