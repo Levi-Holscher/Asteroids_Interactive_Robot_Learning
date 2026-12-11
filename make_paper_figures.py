@@ -7,8 +7,8 @@ Render the paper's game figure from a real human demo frame (no window opens).
 
 Writes two PNGs:
     game_full.png      the whole field at one moment: ship, its trail, asteroids, walls, goal;
-                       a white box marks the area shown in the second picture
-    game_pruned.png    close-up of that box: the 5 asteroids the focus model keeps are drawn
+                       a dashed orange box marks the area shown in the second picture
+    game_pruned.png    close-up of that box (same dashed orange border): the 5 asteroids the focus model keeps are drawn
                        solid and ringed in green; asteroids the pilot does NOT see are faint
                        outlines
 Default frame: Muktaka's easy run 4, tick 207 (t = 10.4 s), picked because the ship is
@@ -31,6 +31,24 @@ from game.render import GOOD, Renderer
 
 HIDDEN = (70, 74, 95)                    # outline colour of asteroids the pilot does not see
 CROP_BELOW, CROP_ABOVE = 0.55, 1.45      # close-up: world units below / above the ship
+CROP_HALF_W = 0.5                        # close-up: at least this far left / right of the ship,
+CROP_PAD = 0.08                          # ... widened so every kept asteroid fits, plus this
+CLOSE_SCALE = 2                          # close-up saved at 2x pixels so it prints sharper
+BOX = (255, 140, 0)                      # orange dashed outline on the box and the close-up
+DASH, GAP, LINE = 10, 6, 3               # dash length, gap, line width in pixels
+
+
+def dashed_rect(surf, color, rect, dash=DASH, gap=GAP, width=LINE):
+    """Draw a dashed rectangle just inside rect (pygame has no dashed lines)."""
+    rect = rect.inflate(-2 * width, -2 * width)        # keep the whole line inside rect
+    corners = [rect.topleft, rect.topright, rect.bottomright, rect.bottomleft]
+    for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
+        length = max(abs(x1 - x0), abs(y1 - y0))
+        for d in range(0, length, dash + gap):
+            e = min(d + dash, length)
+            a = (x0 + (x1 - x0) * d / length, y0 + (y1 - y0) * d / length)
+            b = (x0 + (x1 - x0) * e / length, y0 + (y1 - y0) * e / length)
+            pygame.draw.line(surf, color, a, b, width)
 
 
 def main(argv=None):
@@ -68,14 +86,17 @@ def main(argv=None):
     r.draw_walls()
     r.draw_ship(ship, thrusting=thrust)
     y0, y1 = ship["y"] - CROP_BELOW, ship["y"] + CROP_ABOVE
-    left, top = r.to_px(-r.vm, y1)
-    right, bottom = r.to_px(r.W + r.vm, y0)
+    kept = [a for a in state["asteroids"] if a["id"] in keep_ids]
+    x0 = min([ship["x"] - CROP_HALF_W] + [a["x"] - a["r"] - CROP_PAD for a in kept])
+    x1 = max([ship["x"] + CROP_HALF_W] + [a["x"] + a["r"] + CROP_PAD for a in kept])
+    left, top = r.to_px(x0, y1)
+    right, bottom = r.to_px(x1, y0)
     crop = pygame.Rect(left, top, right - left, bottom - top).clip(r.view_rect)
     shade = pygame.Surface(r.view_rect.size, pygame.SRCALPHA)    # darken outside the box
     shade.fill((0, 0, 0, 120))
     shade.fill((0, 0, 0, 0), crop.move(-r.view_rect.x, -r.view_rect.y))
     r.screen.blit(shade, r.view_rect.topleft)
-    pygame.draw.rect(r.screen, (255, 255, 255), crop.inflate(-6, -6), 3)  # inset: all 4 sides show
+    dashed_rect(r.screen, BOX, crop)
     os.makedirs(args.out, exist_ok=True)
     pygame.image.save(r.screen.subsurface(r.view_rect), os.path.join(args.out, "game_full.png"))
 
@@ -93,7 +114,10 @@ def main(argv=None):
     r.draw_walls()
     r.draw_rings(shown, keep_ids, GOOD, width=3)
     r.draw_ship(ship, thrusting=thrust)
-    pygame.image.save(r.screen.subsurface(crop), os.path.join(args.out, "game_pruned.png"))
+    close = r.screen.subsurface(crop)
+    close = pygame.transform.smoothscale(close, (crop.w * CLOSE_SCALE, crop.h * CLOSE_SCALE))
+    dashed_rect(close, BOX, close.get_rect())
+    pygame.image.save(close, os.path.join(args.out, "game_pruned.png"))
 
     n_live = sum(not a.get("spent") for a in state["asteroids"])
     print(f"{args.player} episode {args.episode}, tick {i} (t = {state['t']:.1f} s, ship y = "
