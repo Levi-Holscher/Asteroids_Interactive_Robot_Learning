@@ -34,6 +34,7 @@ CROP_BELOW, CROP_ABOVE = 0.55, 1.45      # close-up: world units below / above t
 CROP_HALF_W = 0.5                        # close-up: at least this far left / right of the ship,
 CROP_PAD = 0.08                          # ... widened so every kept asteroid fits, plus this
 CLOSE_SCALE = 2                          # close-up saved at 2x pixels so it prints sharper
+SHADE = 60                               # darkening outside the box (0-255)
 BOX = (255, 140, 0)                      # orange dashed outline on the box and the close-up
 DASH, GAP, LINE = 10, 6, 3               # dash length, gap, line width in pixels
 
@@ -93,7 +94,7 @@ def main(argv=None):
     right, bottom = r.to_px(x1, y0)
     crop = pygame.Rect(left, top, right - left, bottom - top).clip(r.view_rect)
     shade = pygame.Surface(r.view_rect.size, pygame.SRCALPHA)    # darken outside the box
-    shade.fill((0, 0, 0, 120))
+    shade.fill((0, 0, 0, SHADE))
     shade.fill((0, 0, 0, 0), crop.move(-r.view_rect.x, -r.view_rect.y))
     r.screen.blit(shade, r.view_rect.topleft)
     dashed_rect(r.screen, BOX, crop)
@@ -116,7 +117,8 @@ def main(argv=None):
     r.draw_ship(ship, thrusting=thrust)
     close = r.screen.subsurface(crop)
     close = pygame.transform.smoothscale(close, (crop.w * CLOSE_SCALE, crop.h * CLOSE_SCALE))
-    dashed_rect(close, BOX, close.get_rect())
+    zoom = CLOSE_SCALE        # dashes scaled like the picture, so they look zoomed in too
+    dashed_rect(close, BOX, close.get_rect(), DASH * zoom, GAP * zoom, round(LINE * zoom))
     pygame.image.save(close, os.path.join(args.out, "game_pruned.png"))
 
     n_live = sum(not a.get("spent") for a in state["asteroids"])
