@@ -62,6 +62,9 @@ COMPARISONS = {
 }
 MARK_FRAMES = (213, 230)      # ticks of that run Levi marked (1 and 2 relevant asteroids)
 MARK_FROM = 175               # the marking clip starts playing here
+# Extra clicks shown in the clip only (marks_levi.sqlite is unchanged, so the focus model's
+# training data stays as it was): asteroid 34 hits the ship 0.6 s after the first pause.
+CLIP_EXTRA_MARKS = {213: [34]}
 HOLD = {"pause": 15, "glide": 14, "after_click": 10, "after_save": 30, "end": 40}
 
 
@@ -140,6 +143,8 @@ def marking_clip(out_dir):
     for m in load_marks(os.path.join(config.DATA_DIR, "marks_levi.sqlite")):
         if (m["demo_file"], m["episode_id"]) == (demo_file, EPISODE) and m["relevant"]:
             real.setdefault(m["tick"], []).append(m["asteroid_id"])
+    for tick, ids in CLIP_EXTRA_MARKS.items():
+        real.setdefault(tick, []).extend(i for i in ids if i not in real.get(tick, []))
 
     tmp = tempfile.mkdtemp()
     store = MarkStore(os.path.join(tmp, "marks_clip.sqlite"))
