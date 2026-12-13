@@ -6,7 +6,7 @@ Film the short clips for the final talk (no window opens; needs ffmpeg on PATH).
 
 Writes, each with a matching .png poster frame:
     human_demo.mp4     a human demonstration: Muktaka's easy run 87, a win with no hits that
-                       zigzags around asteroids (picked from her 41 hit-free wins for the most
+                       zigzags around asteroids (picked from his 41 hit-free wins for the most
                        side-to-side dodging, so it isn't just a sprint up the middle)
     marking_tool.mp4   the freeze-frame marking tool on that run: play, pause, click the
                        asteroids that matter, ENTER saves. Uses Levi's real marks for those
