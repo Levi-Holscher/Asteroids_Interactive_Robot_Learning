@@ -2,7 +2,7 @@
 Film the short clips for the final talk (no window opens; needs ffmpeg on PATH).
 
     python make_talk_clips.py                  # -> ../Interactive-Robot-Learning-Final-Paper/slides/media
-    python make_talk_clips.py --only pilots    # just one clip (human / marking / pilots / compare)
+    python make_talk_clips.py --only pilots    # just one clip (human / marking / pilots / compare / autopilot)
 
 Writes, each with a matching .png poster frame:
     human_demo.mp4     a human demonstration: Muktaka's easy run 87, a win with no hits that
@@ -17,6 +17,10 @@ Writes, each with a matching .png poster frame:
                        --field picks it, otherwise the first of the first 40 validation fields
                        where the HG-DAgger pilot wins with at most 2 hits and the behavior-cloning
                        pilot crashes or takes 3+ hits. One example, not an average.
+    autopilot.mp4      the scripted autopilot (ignores asteroids, flies straight up) next to
+                       behavior cloning and HG-DAgger that both see all 20, played at 1.5x, on a
+                       validation field where the autopilot takes at most 1 hit and both learned
+                       pilots take 2+. One example, not an average.
     cmp_*.mp4          three more side-by-side comparisons (see COMPARISONS), played at 1.5x:
                        behavior cloning vs HG-DAgger (both see the focus top 5), and focus top 5
                        vs all 20 for each learner. Fields were picked from the first 60
@@ -192,12 +196,15 @@ def marking_clip(out_dir):
 # ------------------------------------------------------------------ pilots side by side
 
 def render_run(frames, game, title, view, out_dir, speed=1.0):
-    """One PNG per tick. Seen asteroids solid + green ring, unseen ones a faint outline."""
+    """One PNG per tick. Seen asteroids solid + green ring, unseen ones a faint outline.
+    view=None (the autopilot, which looks at nothing): every asteroid solid, no rings."""
     r = Renderer(game.s, caption=title)
     trail, seen = [], set()
     for i, (state, action, visible) in enumerate(frames):
         trail.append((state["ship"]["x"], state["ship"]["y"]))
-        if visible:                      # the final frame has no view: keep the last one
+        if view is None:
+            seen = {a["id"] for a in state["asteroids"]}
+        elif visible:                    # the final frame has no view: keep the last one
             seen = set(visible)
         r.draw_field()
         r.draw_trail(trail)
@@ -208,21 +215,22 @@ def render_run(frames, game, title, view, out_dir, speed=1.0):
                                    max(2, int(a["r"] * r.ppu)), 1)
         r.screen.set_clip(None)
         r.draw_asteroids([a for a in state["asteroids"] if a["id"] in seen or a.get("spent")])
-        r.draw_rings(state["asteroids"], seen, GOOD, width=3)
+        if view is not None:
+            r.draw_rings(state["asteroids"], seen, GOOD, width=3)
         r.draw_walls()
         r.draw_ship(state["ship"], thrusting=bool(action and action.thrust),
                     invulnerable=state["invulnerable"], t=state["t"])
         last = i == len(frames) - 1
         result = ([None, (RESULT.get(game.outcome, game.outcome),
                           GOOD if game.outcome == "win" else BAD)] if last else [])
-        r.hud([(title, TEXT), (f"sees: {view}", GOOD), None,
+        r.hud([(title, TEXT), (f"sees: {view}", GOOD) if view else ("ignores asteroids", DIM), None,
                (f"time {state['t']:5.1f} s", TEXT), (f"hits {state['hits']}", TEXT)]
               + ([None, (f"{speed:g}x speed", DIM)] if speed != 1 else []) + result)
         pygame.image.save(r.screen, os.path.join(out_dir, f"{i:05d}.png"))
 
 
 def side_by_side(runs, out, speed=1.0, poster_at=6.0):
-    """runs: [(frames, game, title, view), (…)] -> one hstacked mp4 (+ .png poster)."""
+    """runs: [(frames, game, title, view), …] (2 or more) -> one hstacked mp4 (+ .png poster)."""
     parts = []
     for frames, game, title, view in runs:
         d = tempfile.mkdtemp()
@@ -230,14 +238,15 @@ def side_by_side(runs, out, speed=1.0, poster_at=6.0):
         parts.append(d)
     fps = FPS * speed
     longest = max(len(r[0]) for r in runs) / fps
+    inputs, pads = [], ""
+    for i, d in enumerate(parts):
+        inputs += ["-framerate", f"{fps:g}", "-i", os.path.join(d, "%05d.png")]
+        pads += f"[{i}:v]tpad=stop_mode=clone:stop_duration=60[p{i}];"
+    stack = "".join(f"[p{i}]" for i in range(len(parts)))
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error",
-         "-framerate", f"{fps:g}", "-i", os.path.join(parts[0], "%05d.png"),
-         "-framerate", f"{fps:g}", "-i", os.path.join(parts[1], "%05d.png"),
+        ["ffmpeg", "-y", "-loglevel", "error", *inputs,
          "-filter_complex",
-         "[0:v]tpad=stop_mode=clone:stop_duration=60[a];"
-         "[1:v]tpad=stop_mode=clone:stop_duration=60[b];"
-         "[a][b]hstack=inputs=2:shortest=1,scale=trunc(iw/2)*2:trunc(ih/2)*2,"
+         pads + f"{stack}hstack=inputs={len(parts)}:shortest=1,scale=trunc(iw/2)*2:trunc(ih/2)*2,"
          f"trim=duration={longest + 2:.2f}",
          "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
          "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], check=True)
@@ -296,11 +305,41 @@ def compare_clips(out_dir, only=None):
         side_by_side(runs, os.path.join(out_dir, name + ".mp4"), CMP_SPEED, poster_at=4)
 
 
+def autopilot_clip(out_dir, field=None, n_search=60):
+    """autopilot.mp4: the scripted autopilot next to the two learned pilots that see all 20,
+    on one validation field where the autopilot takes at most 1 hit and both learned pilots
+    take 2+ (prefers a field where all three reach the goal). One example, not an average."""
+    from evaluate import AutopilotBaseline
+    from final_test import train_pilot
+    from viz_runs import fly
+    bc = train_pilot("sees_all", 0, None)
+    dg = train_pilot("dagger", 0, None)
+    seeds = [field] if field is not None else config.VALIDATION_SEEDS[:n_search]
+    fallback = None
+    for seed in seeds:
+        ap = fly(AutopilotBaseline(), "autopilot", seed, "easy")
+        a = fly_condition(bc, "sees_all", seed, None)
+        b = fly_condition(dg, "dagger", seed, None)
+        games = (ap[1], a[1], b[1])
+        print(f"field {seed}: " + ", ".join(f"{g.outcome} {g.hits} hits" for g in games))
+        fits = ap[1].hits <= 1 and a[1].hits >= 2 and b[1].hits >= 2
+        if field is not None or (fits and all(g.outcome == "win" for g in games)):
+            break
+        if fits and fallback is None:
+            fallback = (seed, ap, a, b)
+    else:
+        seed, ap, a, b = fallback
+    side_by_side([(*ap, "AUTOPILOT", None), (*a, "BEHAVIOR CLONING", "all 20"),
+                  (*b, "HG-DAGGER", "all 20")],
+                 os.path.join(out_dir, "autopilot.mp4"), CMP_SPEED, poster_at=4)
+    print(f"(field {seed})")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=os.path.join("..", "Interactive-Robot-Learning-Final-Paper",
                                                   "slides", "media"))
-    ap.add_argument("--only", choices=["human", "marking", "pilots", "compare"])
+    ap.add_argument("--only", choices=["human", "marking", "pilots", "compare", "autopilot"])
     ap.add_argument("--field", type=int, help="validation field for the pilots clip")
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
@@ -313,6 +352,8 @@ def main(argv=None):
         pilots_clip(args.out, args.field)
     if args.only in (None, "compare"):
         compare_clips(args.out)
+    if args.only in (None, "autopilot"):
+        autopilot_clip(args.out, args.field)
     pygame.quit()
     return 0
 
